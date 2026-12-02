@@ -11,3 +11,15 @@ class ConfigError(BearingRegisterError):
 
 class InputError(BearingRegisterError):
     """A caller supplied invalid input."""
+
+
+class RecordFileError(BearingRegisterError):
+    """A register file can't be loaded. Carries the lint rule code and, if known, the line.
+
+    The message is a fixed sentence: it never repeats text from the file.
+    """
+
+    def __init__(self, code: str, message: str, line: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.line = line
