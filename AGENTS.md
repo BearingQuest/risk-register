@@ -12,6 +12,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `config.py` - `Settings` (`BRG_` environment prefix); the only module that reads the environment
   - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`
   - `core/` - pure domain logic: no I/O, and imports only the standard library and this package
+  - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
+    line and quote style; no aliases, tags, merge keys or duplicate keys)
   - `cli.py` - the Typer app; the only place typed errors become a message and an exit code
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged
 - `docs/design.md` - how this project uses the Bearing Quest design system; UI work follows it
@@ -20,6 +22,7 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
 - `tests/` - pytest checks
   - `test_docs_pack.py` - keeps the PRD IDs and the design pack intact
   - `test_architecture.py` - keeps `core/` pure
+  - `test_yaml_loader.py` - the strict loader: what it keeps as text and what it refuses
   - `test_hooks.py` - the pre-push hook and the Makefile recipes
   - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`
   - `test_project_config.py` - `pyproject.toml` guardrails
