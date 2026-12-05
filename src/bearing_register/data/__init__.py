@@ -6,6 +6,8 @@ The name must be in the allow-list below, so no path from input ever reaches the
 tests/test_architecture.py allows this module the `read_bytes` call and nothing else.
 """
 
+# The package requires Python 3.14 or later, so the pre-3.7 concern in the rule below can't apply.
+# nosemgrep: python.lang.compatibility.python37.python37-compatibility-importlib2
 from importlib import resources
 
 from bearing_register.errors import InputError
