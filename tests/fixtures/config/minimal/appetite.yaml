@@ -1,0 +1,4 @@
+default:
+  medium_from: 100000
+  high_from: 1000000
+  critical_from: 5000000

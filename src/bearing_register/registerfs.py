@@ -2,7 +2,8 @@
 
 Every access works through directory file descriptors: the register root is resolved
 once and opened as a directory; each record folder is opened relative to it with
-O_NOFOLLOW, and each file relative to its folder with O_NOFOLLOW. A symlinked folder or
+O_NOFOLLOW, and each file relative to its folder with O_NOFOLLOW (the three config files
+are opened relative to the root the same way). A symlinked folder or
 file is refused, and a path swapped for a symlink between a check and its use can't
 redirect an access, because nothing is looked up by path a second time. Paths are built
 only from the fixed folder table plus a file name that passed `parse_record_filename`,
@@ -27,6 +28,9 @@ from bearing_register.errors import InputError, RecordExistsError, RegisterFsErr
 from bearing_register.yamlio.loader import MAX_BYTES
 
 UNSAFE_FILE = "BRG-E004"
+
+# The config files at the register root. A fixed table: nothing else is read from the root.
+CONFIG_FILES = ("bearing.yaml", "roles.yaml", "appetite.yaml")
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # O_NONBLOCK: opening a FIFO for reading would otherwise wait for a writer forever.
@@ -156,6 +160,19 @@ class RegisterFs:
             return self._read_file(folder, filename, path)
         finally:
             os.close(folder)
+
+    def read_config(self, name: str) -> bytes | None:
+        """The bytes of one config file at the register root, or None if there isn't one.
+
+        `name` must be in `CONFIG_FILES`; no path is built from user text. The same refusals
+        as `read_record`: a symlink (even a dangling one), a non-regular or oversized file
+        raises `RegisterFsError`.
+        """
+        if name not in CONFIG_FILES:
+            raise InputError("that isn't a config file name")
+        if not self._exists(name):
+            return None
+        return self._read_file(self._root, name, name)
 
     @staticmethod
     def _read_file(folder: int, filename: str, path: str) -> bytes:

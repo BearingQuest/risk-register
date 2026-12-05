@@ -23,6 +23,7 @@ from pydantic_core import PydanticCustomError
 
 from bearing_register.core.frameworks import ATTACK_PATTERN, CSF_CATEGORY_IDS, OWASP_PATTERN
 from bearing_register.core.ids import RecordId, RecordType, parse_id
+from bearing_register.core.scales import Level
 from bearing_register.core.slug import SLUG_PATTERN
 from bearing_register.errors import InputError
 from bearing_register.yamlio.loader import Node, Scalar, Sequence, is_ambiguous_plain
@@ -230,14 +231,6 @@ def enum_parser[E: StrEnum](enum_type: type[E]) -> BeforeValidator:
             ) from None
 
     return BeforeValidator(parse)
-
-
-class Level(StrEnum):
-    VERY_LOW = "very_low"
-    LOW = "low"
-    MODERATE = "moderate"
-    HIGH = "high"
-    VERY_HIGH = "very_high"
 
 
 class Tier(StrEnum):

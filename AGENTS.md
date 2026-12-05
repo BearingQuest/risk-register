@@ -14,18 +14,24 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `core/` - pure domain logic: no I/O, and imports only the standard library and this package;
     `ids.py` (record types, prefixes, folders, ID parsing and numbering) and `slug.py` (slugs and
     `<ID>-<slug>.yaml` file names) and `frameworks.py` (the 22 CSF 2.0 category IDs and the ATT&CK and
-    OWASP ID patterns; identifiers only)
+    OWASP ID patterns; identifiers only) and `scales.py` (the fixed likelihood anchors and the impact
+    bands from E1 < E2 < E3; `Decimal` only; lower ends inclusive, top bands open)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
-    other modules open a register with `open_register(root)`, not `RegisterFs.open`
+    other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
+    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path
   - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
     `RecordModel` base, `PlainStr`, `plain_tree`, `DecimalText`, the field helpers `required` and
     `optional`), `taxonomy.py` (the 14 categories, `CategoryId`), the five record models
     `risk.py` (with `ComputedBlock`), `issue.py`, `finding.py`, `control.py` and `acceptance.py`
-    (field names fixed), and `fieldref.py` (builds `docs/fields.md` from the models)
-  - `register.py` - `load_register(root)`: reads every record through `open_register`, validates each
-    file against its folder's model, and returns records and problems (code, path, field, line);
-    never raises for a bad file and never repeats a value from one
+    (field names fixed), `config.py` (the models for `bearing.yaml`, `roles.yaml` and
+    `appetite.yaml`; field names fixed; adopter categories) and `fieldref.py` (builds
+    `docs/fields.md`, records and config files, from the models)
+  - `register.py` - `load_register(root)`: reads the config files first (`bearing.yaml`'s adopter
+    categories reach `CategoryId` through the validation context), then every record through
+    `open_register`, validates each file against its model, and returns records, config and
+    problems (code, path, field, line; config problems first: BRG-E005, or BRG-E112 for a category
+    clash); never raises for a bad file and never repeats a value from one
   - `data/` - files that ship in the package: `taxonomy.yaml`, read only through
     `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
     `read_bytes`, from a fixed allow-list of names)
@@ -42,7 +48,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `test_docs_pack.py` - keeps the PRD IDs and the design pack intact
   - `test_architecture.py` - keeps `core/` pure and file I/O inside `registerfs.py` (and the packaged-data read in `data/__init__.py`)
   - `test_ids.py`, `test_slug.py`, `test_registerfs.py` - IDs, slugs and file names, and the safe
-    file-access layer (symlinks, FIFOs, size cap, failed writes)
+    file-access layer (symlinks, FIFOs, size cap, failed writes; `read_config` for the config files)
+  - `test_scales.py` - the likelihood anchors and impact bands: every boundary, open top bands,
+    refusals, no `float`
   - `test_yaml_loader.py` - the strict loader: what it keeps as text and what it refuses
   - `test_schema_common.py`, `test_frameworks.py`, `test_taxonomy.py` - the strict field types, the
     framework patterns and the shipped taxonomy
@@ -50,6 +58,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `test_fixtures.py` - the five record models, the `computed:` gate, `load_register` (codes, lines,
     order, no echoed values), the field reference, and the fixtures in `tests/fixtures/records/`
     (`minimal/` and `full/`, one record per type each; invented content)
+  - `test_schema_config.py`, `test_config_register.py` - the three config models (field types,
+    cross-checks, adopter categories through the validation context), and `load_register` with config
+    (BRG-E005, BRG-E112, order, no echoed value), with the fixtures in `tests/fixtures/config/`
+    (`minimal/` and `full/`, all three files each; invented content)
   - `_records.py` - helpers the record tests share
   - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
     and the NOTICE contents

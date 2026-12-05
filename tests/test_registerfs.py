@@ -400,3 +400,104 @@ def test_open_register_opens_the_same_register_and_refuses_a_missing_one(
         assert opened.read_record(RISK, NAME) == b"original"
     with pytest.raises(RegisterFsError, match="can't be opened"):
         registerfs.open_register(tmp_path / "nope")
+
+
+# -- config files at the register root -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", registerfs.CONFIG_FILES)
+def test_a_config_file_is_read_from_the_register_root(
+    fs: RegisterFs, root: Path, name: str
+) -> None:
+    (root / name).write_bytes(b"mode: live\n")
+    assert fs.read_config(name) == b"mode: live\n"
+
+
+def test_the_config_table_is_the_three_fixed_names() -> None:
+    assert registerfs.CONFIG_FILES == ("bearing.yaml", "roles.yaml", "appetite.yaml")
+
+
+def test_an_absent_config_file_is_none_not_an_error(fs: RegisterFs) -> None:
+    for name in registerfs.CONFIG_FILES:
+        assert fs.read_config(name) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "other.yaml",
+        "bearing.yml",
+        "../bearing.yaml",
+        "risks/R-0001-first.yaml",
+        "/etc/passwd",
+        "bearing.yaml/",
+        "BEARING.YAML",
+        "",
+    ],
+)
+def test_a_name_outside_the_config_table_is_refused_before_any_io(
+    fs: RegisterFs, root: Path, name: str
+) -> None:
+    (root / "other.yaml").write_bytes(b"x: 1\n")
+    with pytest.raises(InputError):
+        fs.read_config(name)
+
+
+def test_a_symlinked_config_file_is_refused_and_its_target_never_read(
+    fs: RegisterFs, root: Path, tmp_path: Path
+) -> None:
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(CANARY)
+    (root / "bearing.yaml").symlink_to(secret)
+    with pytest.raises(RegisterFsError) as caught:
+        fs.read_config("bearing.yaml")
+    assert caught.value.code == "BRG-E004"
+    assert caught.value.path == "bearing.yaml"
+    assert CANARY.decode() not in str(caught.value)
+
+
+def test_a_dangling_config_symlink_is_refused_not_read_as_absent(
+    fs: RegisterFs, root: Path, tmp_path: Path
+) -> None:
+    (root / "roles.yaml").symlink_to(tmp_path / "nowhere.yaml")
+    with pytest.raises(RegisterFsError) as caught:
+        fs.read_config("roles.yaml")
+    assert caught.value.path == "roles.yaml"
+
+
+def test_a_config_fifo_is_refused_without_waiting_for_a_writer(fs: RegisterFs, root: Path) -> None:
+    os.mkfifo(root / "appetite.yaml")
+    with pytest.raises(RegisterFsError, match="regular file") as caught:
+        fs.read_config("appetite.yaml")
+    assert caught.value.code == "BRG-E004"
+
+
+def test_a_config_folder_is_refused(fs: RegisterFs, root: Path) -> None:
+    (root / "bearing.yaml").mkdir()
+    with pytest.raises(RegisterFsError) as caught:
+        fs.read_config("bearing.yaml")
+    assert caught.value.code == "BRG-E004"
+
+
+def test_a_config_file_of_exactly_the_cap_is_read_and_one_byte_more_is_refused(
+    fs: RegisterFs, root: Path
+) -> None:
+    (root / "bearing.yaml").write_bytes(b"x" * MAX_BYTES)
+    assert len(fs.read_config("bearing.yaml") or b"") == MAX_BYTES
+    (root / "bearing.yaml").write_bytes(b"x" * (MAX_BYTES + 1))
+    with pytest.raises(RegisterFsError, match="larger than") as caught:
+        fs.read_config("bearing.yaml")
+    assert caught.value.code == "BRG-E004"
+
+
+def test_an_oversized_config_file_is_refused_before_any_byte_is_read(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / "bearing.yaml").write_bytes(b"x" * (MAX_BYTES + 1))
+
+    def no_reads(fd: int, n: int) -> bytes:
+        pytest.fail("read an oversized file")
+
+    monkeypatch.setattr(registerfs.os, "read", no_reads)
+    with pytest.raises(RegisterFsError, match="larger than"):
+        fs.read_config("bearing.yaml")

@@ -1,0 +1,21 @@
+default:
+  medium_from: 100000
+  high_from: 1000000
+  critical_from: 5000000
+  objective: "Keep the chance of a Critical loss low."
+  tolerance: "No more than one High risk open past its review date."
+  indicator: "Open High and Critical risks, by category."
+  escalation: "The risk committee, within five working days."
+  response: "Treat or accept the risk in writing."
+  sample: true
+categories:
+  physical-security:
+    medium_from: 50000
+    high_from: 500000
+    critical_from: 2000000
+    objective: "Keep sites open without loss of access control."
+    tolerance: "No unescorted visitors."
+    indicator: "Badge exceptions per month."
+    escalation: "The head of facilities."
+    response: "Review the access list."
+    sample: false
