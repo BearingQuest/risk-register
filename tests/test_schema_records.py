@@ -475,3 +475,37 @@ def test_the_r33_override_is_a_human_field_outside_computed() -> None:
         RecordType.RISK, minimal + "non_financial_impact:\n  raised_tier: extreme\n"
     ) == (("non_financial_impact", "raised_tier"), "bad_choice")
     assert "raised_tier" not in ComputedBlock.model_fields
+
+
+def test_evidence_collected_by_is_a_role_never_a_person_s_name() -> None:
+    minimal = fixture_text("minimal", RecordType.RISK)
+    head = "evidence:\n  - url: https://example.com/e\n    collected_on: 2026-12-01\n"
+
+    def collected_by(value: str) -> str:
+        return minimal + head + f"    collected_by: {value}\n"
+
+    risk = parse(RecordType.RISK, collected_by("security"))
+    assert risk.evidence[0].collected_by == "security"  # type: ignore[attr-defined]
+    assert parse(RecordType.RISK, collected_by("a" * 64))
+    where = (("evidence", 0, "collected_by"), "bad_role")
+    for bad in ("a" * 65, '"Ada Lovelace"', '"Security team"', '"security@example.com"'):
+        assert one_error(RecordType.RISK, collected_by(bad)) == where, bad
+    # unquoted `no`, `null` and `y` would be retyped by another YAML tool; quoted they are text
+    for word in ("no", "null", "y"):
+        assert one_error(RecordType.RISK, collected_by(word)) == (
+            ("evidence", 0, "collected_by"),
+            "ambiguous_plain",
+        )
+    assert parse(RecordType.RISK, collected_by('"no"'))
+
+
+def test_affected_assets_items_are_titles_of_1_to_200_characters() -> None:
+    minimal = fixture_text("minimal", RecordType.RISK)
+    ok = minimal + f'affected_assets:\n  - "{"a" * 200}"\n  - "Admin console"\n'
+    assert len(parse(RecordType.RISK, ok).affected_assets) == 2  # type: ignore[attr-defined]
+    too_long = minimal + f'affected_assets:\n  - "Admin console"\n  - "{"a" * 201}"\n'
+    assert one_error(RecordType.RISK, too_long) == (("affected_assets", 1), "too_long")
+    empty = minimal + 'affected_assets:\n  - ""\n'
+    assert one_error(RecordType.RISK, empty) == (("affected_assets", 0), "too_short")
+    ambiguous = minimal + "affected_assets:\n  - no\n"
+    assert one_error(RecordType.RISK, ambiguous) == (("affected_assets", 0), "ambiguous_plain")

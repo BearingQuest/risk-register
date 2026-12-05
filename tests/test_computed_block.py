@@ -138,3 +138,17 @@ def test_a_native_none_for_computed_is_refused_too() -> None:
             (("computed",), "computed")
         ]
     assert Risk.model_validate({**data, "computed": None}, context={ALLOW_COMPUTED: True})
+
+
+def test_engine_version_is_a_title_of_1_to_200_characters() -> None:
+    context = {ALLOW_COMPUTED: True}
+    for good in ("1", "a" * 200):
+        text = MINIMAL + BLOCK.replace('engine_version: "1.0.0"', f'engine_version: "{good}"')
+        assert validate(text, context=context).computed.engine_version == good  # type: ignore[union-attr]
+    for bad, kind in (("a" * 201, "too_long"), ("", "too_short")):
+        text = MINIMAL + BLOCK.replace('engine_version: "1.0.0"', f'engine_version: "{bad}"')
+        assert computed_errors(text, context=context) == [(("computed", "engine_version"), kind)]
+    plain = MINIMAL + BLOCK.replace('engine_version: "1.0.0"', "engine_version: 1.0")
+    assert computed_errors(plain, context=context) == [
+        (("computed", "engine_version"), "ambiguous_plain")
+    ]

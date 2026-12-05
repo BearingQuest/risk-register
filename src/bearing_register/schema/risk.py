@@ -177,7 +177,9 @@ class Treatment(RecordModel):
 class Evidence(RecordModel):
     url: HttpsUrl = required("Where the evidence lives.")
     collected_on: IsoDate = required("The date it was collected.")
-    collected_by: Text | None = optional("Who collected it.", proposal_type=True)
+    collected_by: Role | None = optional(
+        "The role that collected it, never a person's name (R71).", proposal_type=True
+    )
     description: Text | None = optional("What the evidence shows.")
     sha256: Sha256 | None = optional("SHA-256 of the evidence file, in lowercase hex.")
 
@@ -224,7 +226,7 @@ class ComputedBlock(RecordModel):
     tier: TierField | None = optional("Computed risk tier.", proposal_type=True)
     tier_basis: Text | None = optional("What the tier was computed from.", proposal_type=True)
     loss: Loss | None = optional("Computed annual loss figures.", proposal_type=True)
-    engine_version: Text | None = optional("Version of the scoring engine.", proposal_type=True)
+    engine_version: Title | None = optional("Version of the scoring engine.", proposal_type=True)
     seed: Seed | None = optional("Random seed of the simulation run.", proposal_type=True)
 
     @model_validator(mode="before")
@@ -275,7 +277,7 @@ class Risk(RecordModel):
         "Link to the data protection impact assessment.", proposal_type=True
     )
     soa: HttpsUrl | None = optional("Link to the statement of applicability.", proposal_type=True)
-    affected_assets: Items[Text] | None = optional("Assets the risk touches.", proposal_type=True)
+    affected_assets: Items[Title] | None = optional("Assets the risk touches.", proposal_type=True)
     vendor_dependency: Bool | None = optional("True if the risk depends on a vendor.")
     non_financial_impact: NonFinancialImpact | None = optional(
         "Impact on individuals, groups, society or the environment."

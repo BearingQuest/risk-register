@@ -213,7 +213,12 @@ def test_bounds_are_stated_for_lists_decimals_and_horizon() -> None:
     assert by_field[("Risk", "related")].bound == "0 to 100 items; each R-0042"
     assert by_field[("Risk", "horizon_months")].bound == "1 to 120 months"
     assert by_field[("Risk", "computed.seed")].bound == "0 to 2^63 - 1"
-    assert by_field[("Risk", "computed.engine_version")].bound == "1 to 4,000 characters"
+    assert by_field[("Risk", "computed.engine_version")].bound == "1 to 200 characters"
+    assert by_field[("Risk", "affected_assets")].bound == "0 to 100 items; each 1 to 200 characters"
+    assert by_field[("Risk", "evidence[].collected_by")].type_name == "role"
+    assert by_field[("Risk", "evidence[].collected_by")].bound == "up to 64 characters"
+    for kept in ("evidence[].collected_by", "affected_assets", "computed.engine_version"):
+        assert by_field[("Risk", kept)].proposal == "proposal: type"
     assert "15 digits and 6 decimals" in by_field[("Risk", "fair.magnitude_usd.maximum")].bound
     assert by_field[("Risk", "treatment.actions[].milestones[].due_on")].type_name == "date"
 
