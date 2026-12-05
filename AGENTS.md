@@ -13,9 +13,16 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`
   - `core/` - pure domain logic: no I/O, and imports only the standard library and this package;
     `ids.py` (record types, prefixes, folders, ID parsing and numbering) and `slug.py` (slugs and
-    `<ID>-<slug>.yaml` file names)
+    `<ID>-<slug>.yaml` file names) and `frameworks.py` (the 22 CSF 2.0 category IDs and the ATT&CK and
+    OWASP ID patterns; identifiers only)
   - `registerfs.py` - the only module that reads or writes register files: directory file
-    descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only
+    descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
+    other modules open a register with `open_register(root)`, not `RegisterFs.open`
+  - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
+    `RecordModel` base, `PlainStr`, `plain_tree`) and `taxonomy.py` (the 14 categories, `CategoryId`)
+  - `data/` - files that ship in the package: `taxonomy.yaml`, read only through
+    `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
+    `read_bytes`, from a fixed allow-list of names)
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
     line and quote style; no aliases, tags, merge keys or duplicate keys)
   - `cli.py` - the Typer app; the only place typed errors become a message and an exit code
@@ -25,10 +32,14 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   hash-pinned in `docs/design.md`, not packaged
 - `tests/` - pytest checks
   - `test_docs_pack.py` - keeps the PRD IDs and the design pack intact
-  - `test_architecture.py` - keeps `core/` pure and file I/O inside `registerfs.py`
+  - `test_architecture.py` - keeps `core/` pure and file I/O inside `registerfs.py` (and the packaged-data read in `data/__init__.py`)
   - `test_ids.py`, `test_slug.py`, `test_registerfs.py` - IDs, slugs and file names, and the safe
     file-access layer (symlinks, FIFOs, size cap, failed writes)
   - `test_yaml_loader.py` - the strict loader: what it keeps as text and what it refuses
+  - `test_schema_common.py`, `test_frameworks.py`, `test_taxonomy.py` - the strict field types, the
+    framework patterns and the shipped taxonomy
+  - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
+    and the NOTICE contents
   - `test_hooks.py` - the pre-push hook and the Makefile recipes
   - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`
   - `test_project_config.py` - `pyproject.toml` guardrails
@@ -63,6 +74,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   `pull_request_template.md`
 - `docs/readme/` - README images; checked by tests/test_readme.py
 - `docs/decisions.md` - one row per plan change, approved exception or new tool
+- `docs/plans/m1.md` - the approved M1 plan (1 Dec 2026), unchanged; `docs/PRD.md` and
+  `docs/decisions.md` win where they differ
+- `docs/plans/m1-pr3b-fields.md` - the settled field list for PR 3b (the record models)
+- `NOTICE` - third-party attributions (R84); update it when content from another project ships
 
 ## CI
 

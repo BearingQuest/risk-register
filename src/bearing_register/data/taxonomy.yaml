@@ -1,0 +1,60 @@
+# The 14 risk categories. csf_anchors are NIST CSF 2.0 category IDs only: no NIST names or
+# text ship here. The AI category cites NIST AI RMF 1.0 and NIST AI 600-1 by name only.
+categories:
+  - id: governance-and-strategy
+    name: "Governance and strategy"
+    covers: "risk ownership, policy gaps, oversight, key-person dependence"
+    csf_anchors: [GV.OC, GV.RM, GV.RR, GV.PO, GV.OV]
+  - id: third-party-and-supply-chain
+    name: "Third party and supply chain"
+    covers: "vendors, SaaS, software dependencies, outsourced operations"
+    csf_anchors: [GV.SC]
+  - id: identity-and-access
+    name: "Identity and access"
+    covers: "accounts, authentication, privilege, joiner/mover/leaver"
+    csf_anchors: [PR.AA]
+  - id: data-protection-and-privacy
+    name: "Data protection and privacy"
+    covers: "confidentiality, retention, encryption, personal data"
+    csf_anchors: [PR.DS, ID.AM]
+  - id: technology-operations-and-cloud
+    name: "Technology operations and cloud"
+    covers: "configuration, capacity, asset inventory, platform hygiene"
+    csf_anchors: [PR.PS, ID.AM]
+  - id: application-and-change
+    name: "Application and change"
+    covers: "SDLC, code changes, release practices"
+    csf_anchors: [PR.PS, ID.RA]
+  - id: external-threats-and-vulnerabilities
+    name: "External threats and vulnerabilities"
+    covers: "exploitation, malware, ransomware, phishing, DDoS"
+    csf_anchors: [ID.RA, PR.IR]
+  - id: people-and-insider
+    name: "People and insider"
+    covers: "error, training, misuse, insider theft, social engineering"
+    csf_anchors: [PR.AT, PR.AA]
+  - id: detection-and-response
+    name: "Detection and response"
+    covers: "logging, monitoring, incident readiness"
+    csf_anchors: [DE.CM, DE.AE, RS.MA, RS.AN, RS.CO]
+  - id: resilience-and-continuity
+    name: "Resilience and continuity"
+    covers: "backups, DR, availability, recovery"
+    csf_anchors: [RC.RP, RC.CO, PR.IR]
+  - id: physical-and-environmental
+    name: "Physical and environmental"
+    covers: "facilities, power, natural hazards, device theft"
+    csf_anchors: [PR.AA, PR.IR]
+  - id: legal-regulatory-and-compliance
+    name: "Legal, regulatory and compliance"
+    covers: "obligations, contracts, regulatory change"
+    csf_anchors: [GV.OC]
+  - id: financial-and-fraud
+    name: "Financial and fraud"
+    covers: "payment fraud, financial reporting, cost overruns"
+    csf_anchors: [GV.RM]
+  - id: ai-and-automated-decision-systems
+    name: "AI and automated decision systems"
+    covers: "AI and automated decision systems in the product or operations"
+    csf_anchors: [GV.OC, GV.RM, ID.RA]
+    references: ["NIST AI RMF 1.0", "NIST AI 600-1"]
