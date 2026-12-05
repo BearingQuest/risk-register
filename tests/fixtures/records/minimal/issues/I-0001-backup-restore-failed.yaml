@@ -1,0 +1,7 @@
+id: I-0001
+status: open
+title: Nightly backup failed to restore in a test
+what_happened: "The restore test on the reporting database stopped with a checksum error."
+occurred_on: 2026-11-28
+owner: it-operations
+created: 2026-12-02

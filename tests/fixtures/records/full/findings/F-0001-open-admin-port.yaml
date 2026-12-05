@@ -1,0 +1,18 @@
+id: F-0001
+status: closed
+title: Admin port open to the internet
+what_was_found: "A scan found the admin port reachable from outside the network."
+found_by: scanner
+found_on: 2026-11-30
+owner: platform-engineering
+created: 2026-12-02
+scanner_finding_id: SC-1042
+risks: [R-0001]
+no_risk_reason: "Recorded for the audit trail."
+root_cause:
+  causes:
+    - "A firewall rule was copied from a test network."
+  status: step_limit
+fix_by: 2026-12-10
+ticket_url: https://example.com/tickets/OPS-1301
+superseded_by: F-0002

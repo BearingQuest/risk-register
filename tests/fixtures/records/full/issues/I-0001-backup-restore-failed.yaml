@@ -1,0 +1,16 @@
+id: I-0001
+status: closed
+title: Nightly backup failed to restore in a test
+what_happened: "The restore test on the reporting database stopped with a checksum error."
+occurred_on: 2026-11-28
+owner: it-operations
+created: 2026-12-02
+risks: [R-0001, R-0002]
+no_risk_reason: "Recorded for the audit trail."
+root_cause:
+  causes:
+    - "The backup job skipped a disk that was added later."
+  status: actionable
+fix_by: 2026-12-15
+ticket_url: https://example.com/tickets/OPS-1234
+superseded_by: I-0002
