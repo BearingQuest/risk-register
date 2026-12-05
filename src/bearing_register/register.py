@@ -38,7 +38,9 @@ MODELS: dict[RecordType, type[AnyRecord]] = {
 }
 
 EXTRA_FIELD = "BRG-E102"
-BAD_FILE_NAME = "BRG-E103"  # [proposal]: m1.md gives E103 another meaning; 3b settles it
+# BRG-E103: the file name is malformed or its ID prefix doesn't match the folder
+# (docs/decisions.md, field-names row)
+BAD_FILE_NAME = "BRG-E103"
 COMPUTED_VALUE = "BRG-E108"
 AMBIGUOUS_VALUE = "BRG-E003"
 SCHEMA_FAILURE = "BRG-E100"
