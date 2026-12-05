@@ -1,0 +1,17 @@
+roles:
+  engineering:
+    members: [alice-dev, bob-ops]
+    team: example-org/engineering
+    executive: cto
+  security:
+    members: [carol-sec]
+  cto:
+    members: [dana-exec]
+  risk-committee:
+    members: [erin-risk, frank-audit]
+approvals:
+  low: [owning-role]
+  medium: [owning-role, security]
+  high: [security, owning-executive]
+  critical: [risk-committee]
+governance: risk-committee

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from bearing_register.schema import fieldref
 from bearing_register.schema.common import RecordModel, Text, optional
-from bearing_register.schema.fieldref import RECORD_MODELS, render, rows
+from bearing_register.schema.fieldref import CONFIG_MODELS, RECORD_MODELS, config_rows, render, rows
 
 ROOT = Path(__file__).resolve().parent.parent
 FIELDS_MD = ROOT / "docs" / "fields.md"
@@ -173,15 +173,111 @@ def test_the_top_level_field_names_are_the_settled_ones_in_order(
     assert top == names
 
 
-def test_the_document_lists_every_row_with_the_seven_columns() -> None:
+def _tables() -> tuple[list[str], list[str]]:
     text = FIELDS_MD.read_text(encoding="utf-8")
-    table = [line for line in text.splitlines() if line.startswith("|")]
+    records, config = text.split("## Config files")
+    return (
+        [line for line in records.splitlines() if line.startswith("|")],
+        [line for line in config.splitlines() if line.startswith("|")],
+    )
+
+
+def test_the_document_lists_every_row_with_the_seven_columns() -> None:
+    table, _ = _tables()
     assert table[0] == (
         "| Record type | Field | Type | Required when | Bound | Meaning | Proposal |"
     )
     assert len(table) == len(rows()) + 2
     for line in table[2:]:
         assert len(re.split(r"(?<!\\)\|", line)) == 9  # seven cells and the two outer edges
+
+
+def test_the_document_has_a_config_section_with_every_config_row() -> None:
+    _, table = _tables()
+    assert table[0] == "| File | Field | Type | Required when | Bound | Meaning | Proposal |"
+    assert len(table) == len(config_rows()) + 2
+    for line in table[2:]:
+        assert len(re.split(r"(?<!\\)\|", line)) == 9
+    assert {row.record_type for row in config_rows()} == {name for name, _ in CONFIG_MODELS}
+
+
+# The config field names, fixed in PR 4 (docs/decisions.md). A change here is a decision change.
+CONFIG_SETTLED_NAMES = {
+    "bearing.yaml": [
+        "mode",
+        "default_branch",
+        "categories",
+        "title_similarity",
+        "evidence_domains",
+    ],
+    "roles.yaml": ["roles", "approvals", "governance"],
+    "appetite.yaml": ["default", "categories"],
+}
+
+
+@pytest.mark.parametrize(("name", "names"), list(CONFIG_SETTLED_NAMES.items()))
+def test_the_top_level_config_field_names_are_the_fixed_ones_in_order(
+    name: str, names: list[str]
+) -> None:
+    top = [row.field for row in config_rows() if row.record_type == name and "." not in row.field]
+    assert top == names
+
+
+def test_the_nested_config_field_names_are_the_fixed_ones() -> None:
+    fields = {(row.record_type, row.field) for row in config_rows()}
+    assert {
+        ("bearing.yaml", "categories.rename[].id"),
+        ("bearing.yaml", "categories.rename[].name"),
+        ("bearing.yaml", "categories.add[].id"),
+        ("bearing.yaml", "categories.add[].name"),
+        ("bearing.yaml", "categories.add[].covers"),
+        ("bearing.yaml", "categories.add[].csf_anchors"),
+        ("bearing.yaml", "evidence_domains.allow"),
+        ("bearing.yaml", "evidence_domains.action"),
+        ("roles.yaml", "roles.<key>.members"),
+        ("roles.yaml", "roles.<key>.team"),
+        ("roles.yaml", "roles.<key>.executive"),
+        ("roles.yaml", "approvals.low"),
+        ("roles.yaml", "approvals.medium"),
+        ("roles.yaml", "approvals.high"),
+        ("roles.yaml", "approvals.critical"),
+        ("appetite.yaml", "default.medium_from"),
+        ("appetite.yaml", "default.high_from"),
+        ("appetite.yaml", "default.critical_from"),
+        ("appetite.yaml", "default.objective"),
+        ("appetite.yaml", "default.tolerance"),
+        ("appetite.yaml", "default.indicator"),
+        ("appetite.yaml", "default.escalation"),
+        ("appetite.yaml", "default.response"),
+        ("appetite.yaml", "default.sample"),
+        ("appetite.yaml", "categories.<key>.medium_from"),
+        ("appetite.yaml", "categories.<key>.sample"),
+    } <= fields
+
+
+def test_every_config_field_has_a_description_and_a_type() -> None:
+    assert config_rows()
+    assert [row.field for row in config_rows() if not row.meaning.strip()] == []
+    assert [row.field for row in config_rows() if not row.type_name] == []
+
+
+def test_a_mapping_field_is_described_with_a_key_placeholder_and_its_bound() -> None:
+    by_field = {(row.record_type, row.field): row for row in config_rows()}
+    roles = by_field[("roles.yaml", "roles")]
+    assert roles.type_name == "mapping of role to block"
+    assert roles.bound.startswith("1 to 100 entries; each key a role")
+    categories = by_field[("appetite.yaml", "categories")]
+    assert categories.type_name == "mapping of category id to block"
+    assert categories.required_when == "optional"
+    assert by_field[("bearing.yaml", "mode")].required_when == "always"
+
+
+def test_the_config_proposals_are_marked() -> None:
+    by_field = {(row.record_type, row.field): row for row in config_rows()}
+    assert by_field[("bearing.yaml", "mode")].proposal == ""
+    assert by_field[("bearing.yaml", "default_branch")].proposal == "proposal: type, proposal: name"
+    assert by_field[("appetite.yaml", "default.sample")].proposal == "proposal: name"
+    assert by_field[("roles.yaml", "governance")].proposal == "proposal: name"
 
 
 def test_the_proposal_column_splits_type_from_name() -> None:

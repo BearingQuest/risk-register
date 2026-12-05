@@ -1,0 +1,15 @@
+mode: demo
+default_branch: release/2026.1
+categories:
+  rename:
+    - id: identity-and-access
+      name: "Access management"
+  add:
+    - id: physical-security
+      name: "Physical security"
+      covers: "buildings, badges and visitors"
+      csf_anchors: [PR.AA, PR.IR]
+title_similarity: 0.85
+evidence_domains:
+  allow: [example.org, docs.example.org]
+  action: warn

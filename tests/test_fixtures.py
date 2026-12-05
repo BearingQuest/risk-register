@@ -70,3 +70,23 @@ def test_the_fixture_check_would_catch_the_banned_words(tmp_path: Path) -> None:
         "lantern",
         "perplexity",
     ]
+
+
+CONFIG_FIXTURES = FIXTURES.parent / "config"
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(CONFIG_FIXTURES.rglob("*")),
+    ids=lambda p: str(p.relative_to(CONFIG_FIXTURES)),
+)
+def test_no_config_fixture_names_a_real_organisation_or_product(path: Path) -> None:
+    content = path.read_text(encoding="utf-8") if path.is_file() else ""
+    text = f"{path.relative_to(CONFIG_FIXTURES)}\n{content}"
+    assert banned_in(text) == [], path
+
+
+def test_each_config_set_holds_exactly_the_three_config_files() -> None:
+    for kind in ("minimal", "full"):
+        names = sorted(p.name for p in (CONFIG_FIXTURES / kind).iterdir())
+        assert names == ["appetite.yaml", "bearing.yaml", "roles.yaml"]
