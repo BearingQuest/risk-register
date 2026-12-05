@@ -11,7 +11,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `errors.py` - `BearingRegisterError` and the specific errors
   - `config.py` - `Settings` (`BRG_` environment prefix); the only module that reads the environment
   - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`
-  - `core/` - pure domain logic: no I/O, and imports only the standard library and this package
+  - `core/` - pure domain logic: no I/O, and imports only the standard library and this package;
+    `ids.py` (record types, prefixes, folders, ID parsing and numbering) and `slug.py` (slugs and
+    `<ID>-<slug>.yaml` file names)
+  - `registerfs.py` - the only module that reads or writes register files: directory file
+    descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
     line and quote style; no aliases, tags, merge keys or duplicate keys)
   - `cli.py` - the Typer app; the only place typed errors become a message and an exit code
@@ -21,7 +25,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   hash-pinned in `docs/design.md`, not packaged
 - `tests/` - pytest checks
   - `test_docs_pack.py` - keeps the PRD IDs and the design pack intact
-  - `test_architecture.py` - keeps `core/` pure
+  - `test_architecture.py` - keeps `core/` pure and file I/O inside `registerfs.py`
+  - `test_ids.py`, `test_slug.py`, `test_registerfs.py` - IDs, slugs and file names, and the safe
+    file-access layer (symlinks, FIFOs, size cap, failed writes)
   - `test_yaml_loader.py` - the strict loader: what it keeps as text and what it refuses
   - `test_hooks.py` - the pre-push hook and the Makefile recipes
   - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`
@@ -79,6 +85,7 @@ the version CI pins:
 
 - Run `make check` before opening any PR.
 - Work on a branch. Never push to `main` and never merge.
+- All register file I/O goes through `registerfs.py`.
 - Only `config.py` reads the environment. `core/` imports nothing outside the
   standard library and this package.
 - Never log secrets or free text from users, and never use `print`.

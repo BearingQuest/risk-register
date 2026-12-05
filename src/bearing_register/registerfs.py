@@ -1,0 +1,285 @@
+"""The one place that reads and writes register files. POSIX only (macOS and Linux).
+
+Every access works through directory file descriptors: the register root is resolved
+once and opened as a directory; each record folder is opened relative to it with
+O_NOFOLLOW, and each file relative to its folder with O_NOFOLLOW. A symlinked folder or
+file is refused, and a path swapped for a symlink between a check and its use can't
+redirect an access, because nothing is looked up by path a second time. Paths are built
+only from the fixed folder table plus a file name that passed `parse_record_filename`,
+never from user path text. Messages name the relative path, never file content.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import os
+import secrets
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from types import TracebackType
+from typing import Literal, Self
+
+from bearing_register.core.ids import RecordType, parse_id
+from bearing_register.core.slug import EXTENSION, SLUG_MAX, SLUG_PATTERN, parse_record_filename
+from bearing_register.errors import InputError, RecordExistsError, RegisterFsError
+from bearing_register.yamlio.loader import MAX_BYTES
+
+UNSAFE_FILE = "BRG-E004"
+
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+# O_NONBLOCK: opening a FIFO for reading would otherwise wait for a writer forever.
+_READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+_CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+_FILE_MODE = 0o644
+_FOLDER_MODE = 0o755
+_TEMP_PREFIX = ".brg-tmp-"
+_CHUNK = 64 * 1024
+
+EntryKind = Literal["regular", "symlink", "directory", "other"]
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    kind: EntryKind
+
+
+def _sync(fd: int) -> None:
+    os.fsync(fd)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
+def _unlink_quietly(folder: int, name: str) -> None:
+    with contextlib.suppress(OSError):
+        os.unlink(name, dir_fd=folder)
+
+
+def _kind(entry: os.DirEntry[str]) -> EntryKind:
+    if entry.is_symlink():
+        return "symlink"
+    if entry.is_dir(follow_symlinks=False):
+        return "directory"
+    if entry.is_file(follow_symlinks=False):
+        return "regular"
+    return "other"
+
+
+def _check_name(record_type: RecordType, filename: str) -> None:
+    id_text, _ = parse_record_filename(filename)
+    if parse_id(id_text).prefix != record_type.prefix:
+        raise InputError("the ID in a record file name must match its folder")
+
+
+class RegisterFs:
+    """Access to one register's record folders. Use as a context manager."""
+
+    def __init__(self, root_fd: int) -> None:
+        self._root = root_fd
+
+    @classmethod
+    def open(cls, root: Path) -> Self:
+        """Resolve the root once and hold it open. Raises RegisterFsError if it can't be."""
+        try:
+            return cls(os.open(Path(root).resolve(strict=True), os.O_RDONLY | os.O_DIRECTORY))
+        except OSError:
+            raise RegisterFsError(".", "the register folder can't be opened") from None
+
+    def close(self) -> None:
+        with contextlib.suppress(OSError):
+            os.close(self._root)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    # -- folders -----------------------------------------------------------------------
+
+    def _open_folder(self, record_type: RecordType, *, create: bool = False) -> int:
+        """Open a record folder without following a symlink. FileNotFoundError if absent."""
+        name = record_type.folder
+        if create:
+            try:
+                os.mkdir(name, _FOLDER_MODE, dir_fd=self._root)
+            except FileExistsError:
+                pass
+            except OSError:
+                raise RegisterFsError(name, "can't be created") from None
+        try:
+            return os.open(name, _DIR_FLAGS, dir_fd=self._root)
+        except FileNotFoundError:
+            if self._exists(name):  # a dangling symlink
+                raise self._refused_folder(name) from None
+            raise
+        except OSError as error:
+            if error.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise self._refused_folder(name) from None
+            raise RegisterFsError(name, "can't be opened") from None
+
+    def _exists(self, name: str) -> bool:
+        try:
+            os.stat(name, dir_fd=self._root, follow_symlinks=False)
+        except OSError:
+            return False
+        return True
+
+    @staticmethod
+    def _refused_folder(name: str) -> RegisterFsError:
+        return RegisterFsError(
+            name, "is a symlink or not a folder, and brg doesn't follow symlinks", UNSAFE_FILE
+        )
+
+    # -- reading -----------------------------------------------------------------------
+
+    def read_record(self, record_type: RecordType, filename: str) -> bytes:
+        """The bytes of one record file. Refuses symlinks, non-regular and oversized files."""
+        _check_name(record_type, filename)
+        path = f"{record_type.folder}/{filename}"
+        try:
+            folder = self._open_folder(record_type)
+        except FileNotFoundError:
+            raise RegisterFsError(path, "doesn't exist") from None
+        try:
+            return self._read_file(folder, filename, path)
+        finally:
+            os.close(folder)
+
+    @staticmethod
+    def _read_file(folder: int, filename: str, path: str) -> bytes:
+        try:
+            fd = os.open(filename, _READ_FLAGS, dir_fd=folder)
+        except FileNotFoundError:
+            raise RegisterFsError(path, "doesn't exist") from None
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                raise RegisterFsError(
+                    path, "is a symlink, and brg doesn't follow symlinks", UNSAFE_FILE
+                ) from None
+            raise RegisterFsError(path, "can't be opened") from None
+        too_big = RegisterFsError(path, f"is larger than {MAX_BYTES // 1024} KiB", UNSAFE_FILE)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise RegisterFsError(path, "isn't a regular file", UNSAFE_FILE)
+            if info.st_size > MAX_BYTES:
+                raise too_big
+            # Stop one byte past the cap in case the file grew after the fstat.
+            chunks: list[bytes] = []
+            total = 0
+            while total <= MAX_BYTES:
+                chunk = os.read(fd, min(_CHUNK, MAX_BYTES + 1 - total))
+                if not chunk:
+                    return b"".join(chunks)
+                chunks.append(chunk)
+                total += len(chunk)
+            raise too_big
+        except OSError:
+            raise RegisterFsError(path, "can't be read") from None
+        finally:
+            os.close(fd)
+
+    def scan(self, record_type: RecordType) -> list[Entry]:
+        """Everything in a record folder, by name, without following symlinks.
+
+        Nothing is skipped: odd entries come back with their kind so lint can report
+        them (BRG-E004). A missing folder is empty. A symlinked folder raises.
+        """
+        try:
+            folder = self._open_folder(record_type)
+        except FileNotFoundError:
+            return []
+        try:
+            with os.scandir(folder) as entries:
+                found = [Entry(entry.name, _kind(entry)) for entry in entries]
+        finally:
+            os.close(folder)
+        return sorted(found, key=lambda entry: entry.name)
+
+    # -- writing -----------------------------------------------------------------------
+
+    def create_record(self, record_type: RecordType, id_text: str, slug: str, data: bytes) -> str:
+        """Create R-0042-slug.yaml, failing if the ID already has a file. Returns its name."""
+        if parse_id(id_text).prefix != record_type.prefix:
+            raise InputError("the ID of a record must match its folder")
+        if len(slug) > SLUG_MAX or not SLUG_PATTERN.fullmatch(slug):
+            raise InputError("a slug is lower-case letters, digits and hyphens, at most 40 long")
+        filename = f"{id_text}-{slug}{EXTENSION}"
+        path = f"{record_type.folder}/{filename}"
+        if len(data) > MAX_BYTES:
+            raise RegisterFsError(path, f"would be larger than {MAX_BYTES // 1024} KiB")
+        folder = self._open_folder(record_type, create=True)
+        try:
+            if self._id_taken(folder, id_text):
+                raise RecordExistsError(path, "a record with this ID already exists")
+            try:
+                fd = os.open(filename, _CREATE_FLAGS, _FILE_MODE, dir_fd=folder)
+            except FileExistsError:
+                raise RecordExistsError(path, "already exists") from None
+            except OSError:
+                raise RegisterFsError(path, "can't be created") from None
+            try:
+                _write_all(fd, data)
+                _sync(fd)
+            except OSError:
+                _unlink_quietly(folder, filename)
+                raise RegisterFsError(path, "couldn't be written") from None
+            finally:
+                os.close(fd)
+            _sync(folder)
+        finally:
+            os.close(folder)
+        return filename
+
+    @staticmethod
+    def _id_taken(folder: int, id_text: str) -> bool:
+        with os.scandir(folder) as entries:
+            return any(entry.name.startswith(f"{id_text}-") for entry in entries)
+
+    def replace_record(self, record_type: RecordType, filename: str, data: bytes) -> None:
+        """Replace an existing record file atomically. A symlink there is replaced, not followed."""
+        _check_name(record_type, filename)
+        path = f"{record_type.folder}/{filename}"
+        if len(data) > MAX_BYTES:
+            raise RegisterFsError(path, f"would be larger than {MAX_BYTES // 1024} KiB")
+        try:
+            folder = self._open_folder(record_type)
+        except FileNotFoundError:
+            raise RegisterFsError(path, "doesn't exist") from None
+        try:
+            try:
+                os.stat(filename, dir_fd=folder, follow_symlinks=False)
+            except OSError:
+                raise RegisterFsError(path, "doesn't exist") from None
+            temp = f"{_TEMP_PREFIX}{secrets.token_hex(8)}"
+            try:
+                fd = os.open(temp, _CREATE_FLAGS, _FILE_MODE, dir_fd=folder)
+            except OSError:
+                raise RegisterFsError(path, "can't be replaced") from None
+            try:
+                try:
+                    _write_all(fd, data)
+                    _sync(fd)
+                finally:
+                    os.close(fd)
+                os.replace(temp, filename, src_dir_fd=folder, dst_dir_fd=folder)
+            except BaseException as error:
+                _unlink_quietly(folder, temp)
+                if isinstance(error, OSError):
+                    raise RegisterFsError(path, "can't be replaced") from None
+                raise
+            _sync(folder)
+        finally:
+            os.close(folder)

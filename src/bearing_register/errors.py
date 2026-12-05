@@ -23,3 +23,22 @@ class RecordFileError(BearingRegisterError):
         super().__init__(message)
         self.code = code
         self.line = line
+
+
+class RegisterFsError(BearingRegisterError):
+    """A register file operation was refused or failed.
+
+    `path` is relative to the register root and built only from validated parts. `code`
+    is the lint rule that reports the refusal (BRG-E004 for a symlink, a file that isn't
+    regular, an oversized file or a symlinked folder), or None for other failures. The
+    message never includes file content.
+    """
+
+    def __init__(self, path: str, message: str, code: str | None = None) -> None:
+        super().__init__(f"{path}: {message}")
+        self.path = path
+        self.code = code
+
+
+class RecordExistsError(RegisterFsError):
+    """A record with this ID already exists."""
