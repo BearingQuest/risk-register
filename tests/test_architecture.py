@@ -62,6 +62,10 @@ def test_core_does_no_io_and_imports_no_infrastructure() -> None:
 # listed because str.replace would be a false positive.
 SRC = Path(__file__).resolve().parents[1] / "src/bearing_register"
 REGISTERFS = SRC / "registerfs.py"
+# The one other module that reads a file: packaged data, through importlib.resources, with a
+# fixed allow-list of names. It may call `read_bytes` and nothing else on the forbidden list.
+DATA_READER = SRC / "data" / "__init__.py"
+DATA_READER_ALLOWED_CALLS = frozenset({"read_bytes"})
 FORBIDDEN_IO_CALLS = frozenset(
     {
         "open",
@@ -92,13 +96,69 @@ def forbidden_io_calls(source: str) -> list[str]:
     return found
 
 
+def unexempted_io_calls(source: str, *, is_data_reader: bool) -> list[str]:
+    """File I/O calls in `source`, minus the data reader's `read_bytes` if it is that module."""
+    calls = forbidden_io_calls(source)
+    if is_data_reader:
+        calls = [call for call in calls if call not in DATA_READER_ALLOWED_CALLS]
+    return calls
+
+
+def io_offenders() -> dict[str, list[str]]:
+    """File I/O calls outside registerfs.py, apart from the data reader's `read_bytes`."""
+    offenders: dict[str, list[str]] = {}
+    for path in SRC.rglob("*.py"):
+        if path == REGISTERFS:
+            continue
+        calls = unexempted_io_calls(
+            path.read_text(encoding="utf-8"), is_data_reader=path == DATA_READER
+        )
+        if calls:
+            offenders[path.relative_to(SRC).as_posix()] = calls
+    return offenders
+
+
 def test_no_module_outside_registerfs_does_file_io() -> None:
-    offenders = {
-        path.relative_to(SRC).as_posix(): calls
-        for path in SRC.rglob("*.py")
-        if path != REGISTERFS and (calls := forbidden_io_calls(path.read_text(encoding="utf-8")))
-    }
+    offenders = io_offenders()
     assert not offenders, f"file I/O outside registerfs.py: {offenders}"
+
+
+def test_the_data_reader_is_the_only_other_module_that_reads_a_file() -> None:
+    assert DATA_READER.is_file()
+    assert {"read_bytes"} == DATA_READER_ALLOWED_CALLS
+    for path in SRC.rglob("*.py"):
+        if path in (REGISTERFS, DATA_READER):
+            continue
+        assert not forbidden_io_calls(path.read_text(encoding="utf-8")), path.name
+    assert "read_bytes" in forbidden_io_calls(DATA_READER.read_text(encoding="utf-8"))
+    assert any(module.startswith("importlib") for module in imported_modules(DATA_READER))
+
+
+def test_the_data_reader_reads_only_names_in_a_constant_allow_list() -> None:
+    tree = ast.parse(DATA_READER.read_text(encoding="utf-8"))
+    allow_lists = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "DATA_FILES" for t in node.targets)
+    ]
+    assert len(allow_lists) == 1
+    assert isinstance(allow_lists[0].value, ast.Tuple)
+    assert all(
+        isinstance(item, ast.Constant) and isinstance(item.value, str)
+        for item in allow_lists[0].value.elts
+    )
+
+
+@pytest.mark.parametrize("name", sorted(FORBIDDEN_IO_CALLS - DATA_READER_ALLOWED_CALLS))
+def test_any_other_file_call_in_the_data_reader_still_fails(name: str) -> None:
+    assert unexempted_io_calls(f"x.{name}('a')", is_data_reader=True) == [name]
+
+
+def test_read_bytes_is_allowed_in_the_data_reader_and_nowhere_else() -> None:
+    source = "files('p').joinpath('n').read_bytes()"
+    assert unexempted_io_calls(source, is_data_reader=True) == []
+    assert unexempted_io_calls(source, is_data_reader=False) == ["read_bytes"]
 
 
 def test_registerfs_itself_does_the_file_io() -> None:

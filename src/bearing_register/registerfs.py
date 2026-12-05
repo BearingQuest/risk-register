@@ -283,3 +283,12 @@ class RegisterFs:
             _sync(folder)
         finally:
             os.close(folder)
+
+
+def open_register(root: Path) -> RegisterFs:
+    """Open a register for other modules.
+
+    `RegisterFs.open` is the real work. This wrapper exists because
+    tests/test_architecture.py flags any call named `open` outside this file.
+    """
+    return RegisterFs.open(root)

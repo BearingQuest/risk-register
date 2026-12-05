@@ -390,3 +390,13 @@ def test_close_is_safe_to_repeat(root: Path) -> None:
     fs = RegisterFs.open(root)
     fs.close()
     fs.close()
+
+
+def test_open_register_opens_the_same_register_and_refuses_a_missing_one(
+    root: Path, tmp_path: Path
+) -> None:
+    put(root, NAME, b"original")
+    with registerfs.open_register(root) as opened:
+        assert opened.read_record(RISK, NAME) == b"original"
+    with pytest.raises(RegisterFsError, match="can't be opened"):
+        registerfs.open_register(tmp_path / "nope")

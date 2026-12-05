@@ -1,0 +1,17 @@
+Bearing Register
+Copyright 2026 Dusten Harrison
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Third-party content and identifiers
+
+NIST Cybersecurity Framework (CSF) 2.0: Bearing Register uses the CSF 2.0 category
+identifiers (for example GV.RM) as anchors for its risk taxonomy. Only the identifiers are
+used; no CSF names or text are included. The CSF is published by the National Institute of
+Standards and Technology (NIST). NIST's content is a work of the U.S. government.
+
+MITRE ATT&CK and OWASP Top 10: Bearing Register checks technique and category identifiers
+by pattern only (T followed by four digits with an optional three-digit sub-technique, and
+A plus two digits, a colon and a four-digit year). No MITRE or OWASP content ships, so no
+MITRE or OWASP notice is needed yet. A later release that adds such lists must add their
+notices here.

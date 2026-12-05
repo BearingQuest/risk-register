@@ -1,0 +1,20 @@
+"""Data files that ship inside the package.
+
+This module is the one exception to "all file I/O goes through registerfs.py": it reads a
+file that is part of the installed package, with importlib.resources, never a register file.
+The name must be in the allow-list below, so no path from input ever reaches the read.
+tests/test_architecture.py allows this module the `read_bytes` call and nothing else.
+"""
+
+from importlib import resources
+
+from bearing_register.errors import InputError
+
+DATA_FILES = ("taxonomy.yaml",)
+
+
+def read_data_file(name: str) -> bytes:
+    """The bytes of a packaged data file named in DATA_FILES."""
+    if name not in DATA_FILES:
+        raise InputError("unknown data file")
+    return resources.files("bearing_register.data").joinpath(name).read_bytes()

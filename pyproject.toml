@@ -7,7 +7,7 @@ name = "bearing-register"
 version = "0.1.0"
 description = "Open-source, GRC-as-code risk register"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
