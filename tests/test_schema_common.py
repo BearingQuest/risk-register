@@ -1,5 +1,6 @@
 import dataclasses
 from datetime import date
+from decimal import Decimal
 from typing import Annotated
 
 import pytest
@@ -15,6 +16,7 @@ from bearing_register.schema.common import (
     Bool,
     ControlRef,
     CsfId,
+    DecimalText,
     FindingRef,
     HttpsUrl,
     IsoDate,
@@ -302,7 +304,20 @@ def test_tag_accepts_attack_and_owasp_ids_by_pattern() -> None:
 
 
 def test_every_type_carries_info_for_the_field_reference() -> None:
-    for alias in (Text, Title, Bool, IsoDate, Sha256, HttpsUrl, Role, CsfId, Tag, RiskRef, AnyRef):
+    for alias in (
+        Text,
+        Title,
+        Bool,
+        IsoDate,
+        DecimalText,
+        Sha256,
+        HttpsUrl,
+        Role,
+        CsfId,
+        Tag,
+        RiskRef,
+        AnyRef,
+    ):
         infos = [m for m in alias.__metadata__ if isinstance(m, TypeInfo)]  # type: ignore[attr-defined]
         assert len(infos) == 1
         assert infos[0].name
@@ -337,3 +352,107 @@ def test_a_model_fed_from_plain_tree_refuses_an_unquoted_ambiguous_title() -> No
 
 def test_base_model_is_pydantic() -> None:
     assert issubclass(RecordModel, BaseModel)
+
+
+# -- role and sha256 refuse an unquoted value another YAML tool would retype (R7) -----------------
+
+
+def test_role_and_sha256_refuse_an_unquoted_ambiguous_value() -> None:
+    for word in ("no", "yes", "null", "off", "y", "n", "1e3", "2026-12-04", ""):
+        assert error_type(Role, PlainStr(word)) == "ambiguous_plain", word
+    digits = "1" * 64
+    assert error_type(Sha256, PlainStr(digits)) == "ambiguous_plain"
+    assert check(Role, PlainStr("security")) == "security"
+    assert check(Sha256, PlainStr("ab" * 32)) == "ab" * 32
+
+
+def test_role_and_sha256_accept_the_same_words_when_quoted() -> None:
+    assert check(Role, "no") == "no"
+    assert check(Role, "null") == "null"
+    assert check(Sha256, "1" * 64) == "1" * 64
+
+
+# -- DecimalText -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "good",
+    [
+        "0",
+        "0.5",
+        "1500000",
+        "10",
+        "0.000001",
+        "999999999999999",
+        "999999999999999.999999",
+        "123456789012345.123456",
+        "0.0",
+    ],
+)
+def test_decimal_text_accepts_plain_and_quoted_numbers_exactly(good: str) -> None:
+    expected = Decimal(good)
+    for value in (good, PlainStr(good)):
+        parsed = check(DecimalText, value)
+        assert type(parsed) is Decimal
+        assert parsed == expected
+        assert str(parsed) == str(expected)
+
+
+def test_decimal_text_does_not_drift_like_a_float() -> None:
+    parsed = check(DecimalText, "0.1")
+    assert type(parsed) is Decimal
+    assert parsed + check(DecimalText, "0.2") == Decimal("0.3")
+    assert check(DecimalText, "123456789012345.123456") == Decimal("123456789012345.123456")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "-1",
+        "+1",
+        "1e6",
+        "1E6",
+        "NaN",
+        "Infinity",
+        "inf",
+        "1,000",
+        "1_000",
+        "01",
+        "00",
+        ".5",
+        "5.",
+        " 5",
+        "5 ",
+        "5\n",
+        "",
+        "1.2.3",
+        "0x10",
+        "1" * 16,
+        "0." + "1" * 7,
+        "1" * 16 + ".5",
+        "\u0665",
+        "١٢",
+    ],
+)
+def test_decimal_text_refuses_everything_else_with_one_message(bad: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        TypeAdapter(DecimalText).validate_python(bad)
+    (error,) = caught.value.errors()
+    assert error["type"] == "bad_decimal"
+    with pytest.raises(ValidationError) as canary:
+        TypeAdapter(DecimalText).validate_python(CANARY)
+    assert error["msg"] == canary.value.errors()[0]["msg"]
+    assert CANARY not in error["msg"]
+
+
+def test_decimal_text_refuses_a_non_string_and_never_echoes_the_value() -> None:
+    for bad in (5, 5.0, Decimal("5"), None, True):
+        assert error_type(DecimalText, bad) == "not_text"
+    assert error_type(DecimalText, CANARY) == "bad_decimal"
+
+
+def test_decimal_text_limits_are_the_boundary() -> None:
+    assert check(DecimalText, "9" * 15) == Decimal("9" * 15)
+    assert error_type(DecimalText, "9" * 16) == "bad_decimal"
+    assert check(DecimalText, "0." + "9" * 6) == Decimal("0." + "9" * 6)
+    assert error_type(DecimalText, "0." + "9" * 7) == "bad_decimal"

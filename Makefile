@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
-.PHONY: help check audit hooks
+.PHONY: help check audit hooks fields
 
 help: ## List the targets
 	@grep -E '^[a-z0-9]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-6s %s\n", $$1, $$2 }'
@@ -22,3 +22,6 @@ audit: ## pip-audit every package locked in uv.lock
 
 hooks: ## Use the committed hooks in .githooks (pre-push runs gitleaks)
 	git config core.hooksPath .githooks
+
+fields: ## Regenerate docs/fields.md from the record models
+	uv run python -m bearing_register.schema.fieldref > docs/fields.md

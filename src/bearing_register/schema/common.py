@@ -13,15 +13,17 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, InstanceOf
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, InstanceOf
 from pydantic_core import PydanticCustomError
 
 from bearing_register.core.frameworks import ATTACK_PATTERN, CSF_CATEGORY_IDS, OWASP_PATTERN
 from bearing_register.core.ids import RecordId, RecordType, parse_id
+from bearing_register.core.scales import Level
 from bearing_register.core.slug import SLUG_PATTERN
 from bearing_register.errors import InputError
 from bearing_register.yamlio.loader import Node, Scalar, Sequence, is_ambiguous_plain
@@ -35,6 +37,7 @@ MAX_URL = 2048
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _INT = re.compile(r"0|[1-9][0-9]*")
+_DECIMAL = re.compile(r"(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,6})?")
 
 
 class RecordModel(BaseModel):
@@ -58,6 +61,43 @@ class TypeInfo:
 type Items[T] = Annotated[tuple[T, ...], Field(max_length=MAX_ITEMS)]
 
 
+def _at_least_one(value: tuple[Any, ...]) -> tuple[Any, ...]:
+    """A list that is present must hold something. An after-validator, so one bad entry
+    reports itself and not also an empty list (a `min_length` check counts only the
+    entries that passed)."""
+    if not value:
+        raise PydanticCustomError("empty_list", "write at least one entry, or leave this field out")
+    return value
+
+
+type NonEmptyItems[T] = Annotated[
+    tuple[T, ...], Field(max_length=MAX_ITEMS), AfterValidator(_at_least_one)
+]
+
+
+def required(meaning: str, *, proposal_type: bool = False, proposal_name: bool = False) -> Any:
+    """A field that must be present. `meaning` is the description the field reference prints."""
+    return Field(
+        description=meaning,
+        json_schema_extra={"proposal_type": proposal_type, "proposal_name": proposal_name},
+    )
+
+
+def optional(
+    meaning: str, *, gate: str = "", proposal_type: bool = False, proposal_name: bool = False
+) -> Any:
+    """A field that may be left out. `gate` says when a later rule starts to require it."""
+    return Field(
+        default=None,
+        description=meaning,
+        json_schema_extra={
+            "gate": gate,
+            "proposal_type": proposal_type,
+            "proposal_name": proposal_name,
+        },
+    )
+
+
 def plain_tree(node: Node) -> object:
     """The loader's tree as dicts, tuples and text, the input the strict models accept.
 
@@ -77,14 +117,20 @@ def require_text(value: object) -> str:
     return value
 
 
+def require_unambiguous_text(value: object) -> str:
+    """The text, refusing an unquoted value another YAML tool would read as another type."""
+    text = require_text(value)
+    if isinstance(value, PlainStr) and is_ambiguous_plain(text):
+        raise PydanticCustomError(
+            "ambiguous_plain",
+            "put this value in quotes; unquoted it could be read as another type",
+        )
+    return text
+
+
 def _boundedrequire_text(maximum: int) -> BeforeValidator:
     def parse(value: object) -> str:
-        text = require_text(value)
-        if isinstance(value, PlainStr) and is_ambiguous_plain(text):
-            raise PydanticCustomError(
-                "ambiguous_plain",
-                "put this value in quotes; unquoted it could be read as another type",
-            )
+        text = require_unambiguous_text(value)
         if not text:
             raise PydanticCustomError("too_short", "this value can't be empty")
         if len(text) > maximum:
@@ -135,6 +181,25 @@ def int_parser(minimum: int, maximum: int) -> BeforeValidator:
     return BeforeValidator(parse)
 
 
+def parse_decimal(value: object) -> Decimal:
+    """A non-negative decimal written as plain digits. Never a float, never rounded."""
+    text = require_text(value)
+    if _DECIMAL.fullmatch(text) is None:
+        raise PydanticCustomError(
+            "bad_decimal",
+            "write a number of 0 or more with up to 15 digits before the point and 6 after, "
+            "no sign, exponent or separators",
+        )
+    return Decimal(text)
+
+
+DecimalText = Annotated[
+    Decimal,
+    BeforeValidator(parse_decimal),
+    TypeInfo("decimal", "0 or more; up to 15 digits and 6 decimals"),
+]
+
+
 def parse_iso_date(value: object) -> date:
     text = require_text(value)
     if _ISO_DATE.fullmatch(text) is None:
@@ -146,6 +211,11 @@ def parse_iso_date(value: object) -> date:
 
 
 IsoDate = Annotated[date, BeforeValidator(parse_iso_date), TypeInfo("date", "YYYY-MM-DD")]
+
+
+def choices(enum_type: type[StrEnum]) -> str:
+    """The enum's words as the field reference prints them."""
+    return " | ".join(member.value for member in enum_type)
 
 
 def enum_parser[E: StrEnum](enum_type: type[E]) -> BeforeValidator:
@@ -161,14 +231,6 @@ def enum_parser[E: StrEnum](enum_type: type[E]) -> BeforeValidator:
             ) from None
 
     return BeforeValidator(parse)
-
-
-class Level(StrEnum):
-    VERY_LOW = "very_low"
-    LOW = "low"
-    MODERATE = "moderate"
-    HIGH = "high"
-    VERY_HIGH = "very_high"
 
 
 class Tier(StrEnum):
@@ -218,10 +280,21 @@ AcceptanceRef = Annotated[
     InstanceOf[RecordId], _ref_parser(RecordType.ACCEPTANCE), TypeInfo("ref", "A-0042")
 ]
 AnyRef = Annotated[InstanceOf[RecordId], _ref_parser(None), TypeInfo("ref", "any record ID")]
+RiskId = Annotated[InstanceOf[RecordId], _ref_parser(RecordType.RISK), TypeInfo("id", "R-0042")]
+IssueId = Annotated[InstanceOf[RecordId], _ref_parser(RecordType.ISSUE), TypeInfo("id", "I-0042")]
+FindingId = Annotated[
+    InstanceOf[RecordId], _ref_parser(RecordType.FINDING), TypeInfo("id", "F-0042")
+]
+ControlId = Annotated[
+    InstanceOf[RecordId], _ref_parser(RecordType.CONTROL), TypeInfo("id", "C-0042")
+]
+AcceptanceId = Annotated[
+    InstanceOf[RecordId], _ref_parser(RecordType.ACCEPTANCE), TypeInfo("id", "A-0042")
+]
 
 
 def parse_sha256(value: object) -> str:
-    text = require_text(value)
+    text = require_unambiguous_text(value)
     if _SHA256.fullmatch(text) is None:
         raise PydanticCustomError("bad_sha256", "write 64 lowercase hex characters")
     return text
@@ -254,7 +327,7 @@ HttpsUrl = Annotated[
 
 
 def parse_role(value: object) -> str:
-    text = require_text(value)
+    text = require_unambiguous_text(value)
     if len(text) > MAX_ROLE or SLUG_PATTERN.fullmatch(text) is None:
         raise PydanticCustomError(
             "bad_role",

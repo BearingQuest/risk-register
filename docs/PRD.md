@@ -79,7 +79,7 @@ Five answers (29 Oct): title; what could happen, as one sentence following "Beca
 | Field group | When required | Version |
 |---|---|---|
 | Title, what could happen, owning role, likelihood, impact | Always (creation) | v0.1 |
-| `horizon` (default 12 months) | Always | v0.1 |
+| `horizon_months` (default 12 months) | Always | v0.1 |
 | `type` (default `threat`; `opportunity` later) | Always | v0.1 |
 | Category (14-category taxonomy anchored to NIST CSF 2.0 and SP 800-30, with "AI and automated decision systems") | At `assessing` **[P]** | v0.1 |
 | Current residual assessment, with its control baseline | At `active` | v0.1 |

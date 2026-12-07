@@ -13,6 +13,10 @@ class InputError(BearingRegisterError):
     """A caller supplied invalid input."""
 
 
+class ScaleError(InputError):
+    """A scale edge or value is outside what the fixed scales accept."""
+
+
 class RecordFileError(BearingRegisterError):
     """A register file can't be loaded. Carries the lint rule code and, if known, the line.
 

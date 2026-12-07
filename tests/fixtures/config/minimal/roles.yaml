@@ -1,0 +1,9 @@
+roles:
+  engineering:
+    members: [alice-dev]
+approvals:
+  low: [owning-role]
+  medium: [owning-role]
+  high: [owning-role]
+  critical: [engineering]
+governance: engineering
