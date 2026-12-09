@@ -52,6 +52,11 @@ def run(code: str | None, list_rules: bool) -> int:
     if wanted in RESERVED:
         typer.echo(f"{wanted} is reserved for {RESERVED[wanted]}. It is not a rule yet.")
         return 0
+    # Plain lines, not typer.BadParameter: Typer would draw a Rich panel whose colors and box
+    # lines wrap to the terminal width and break the message.
+    typer.echo(f"No rule {wanted}.", err=True)
     close = difflib.get_close_matches(wanted, [*RULES, *RESERVED], n=3)
-    hint = f" Did you mean {', '.join(close)}?" if close else " Try `brg explain --list`."
-    raise typer.BadParameter(f"No rule {wanted}.{hint}", param_hint="CODE")
+    if close:
+        typer.echo(f"Did you mean {', '.join(close)}?", err=True)
+    typer.echo("Run `brg explain --list` to see every rule.", err=True)
+    raise typer.Exit(2)

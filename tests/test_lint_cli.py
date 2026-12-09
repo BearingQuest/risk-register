@@ -23,6 +23,15 @@ def debug_logs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRG_LOG_LEVEL", "DEBUG")
 
 
+@pytest.fixture(autouse=True)
+def ci_like_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Typer draws colored, width-wrapped Rich panels under these variables, as in GitHub Actions;
+    running every test here that way catches a message that only reads well on a plain terminal."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "80")
+
+
 def log_events(stderr: str) -> list[dict[str, object]]:
     return [json.loads(line) for line in stderr.splitlines() if line.startswith("{")]
 
@@ -169,14 +178,22 @@ def test_explain_an_unknown_code_suggests_close_matches_and_is_a_usage_error() -
     result = runner.invoke(app, ["explain", "E109"])
     assert result.exit_code == 2
     assert result.stdout == ""
-    assert "No rule BRG-E109." in result.stderr
-    assert "BRG-E108" in result.stderr
+    lines = result.stderr.splitlines()
+    assert lines[0] == "No rule BRG-E109."
+    assert lines[1].startswith("Did you mean ")
+    assert "BRG-E108" in lines[1]
+    assert lines[-1] == "Run `brg explain --list` to see every rule."
+    assert "\x1b" not in result.stderr
+    assert "│" not in result.stderr
 
 
 def test_explain_a_far_off_code_points_at_the_list() -> None:
     result = runner.invoke(app, ["explain", "zzzzzzzz"])
     assert result.exit_code == 2
-    assert "--list" in result.stderr
+    assert result.stderr.splitlines() == [
+        "No rule BRG-ZZZZZZZZ.",
+        "Run `brg explain --list` to see every rule.",
+    ]
 
 
 @pytest.mark.parametrize(("code", "milestone"), sorted(RESERVED.items()))
