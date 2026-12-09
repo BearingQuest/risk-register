@@ -198,6 +198,13 @@ DecimalText = Annotated[
     BeforeValidator(parse_decimal),
     TypeInfo("decimal", "0 or more; up to 15 digits and 6 decimals"),
 ]
+# Same parsing as DecimalText. The band edges must also be above 0 and rise (`check_edges`),
+# so the field reference says "more than 0".
+PositiveDecimalText = Annotated[
+    Decimal,
+    BeforeValidator(parse_decimal),
+    TypeInfo("decimal", "more than 0; up to 15 digits and 6 decimals"),
+]
 
 
 def parse_iso_date(value: object) -> date:

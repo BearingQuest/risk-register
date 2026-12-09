@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 request_id: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
 # Extra fields a caller may attach with logger.info("event", extra={...}).
-ALLOWED_FIELDS = frozenset({"command", "exit_code", "error_type"})
+ALLOWED_FIELDS = frozenset({"command", "exit_code", "error_type", "errors", "warnings", "records"})
 
 
 def new_request_id() -> str:

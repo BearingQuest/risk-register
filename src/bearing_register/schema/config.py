@@ -30,9 +30,9 @@ from bearing_register.schema.common import (
     MAX_ITEMS,
     Bool,
     CsfId,
-    DecimalText,
     Items,
     NonEmptyItems,
+    PositiveDecimalText,
     RecordModel,
     Role,
     Text,
@@ -368,13 +368,13 @@ class RolesConfig(RecordModel):
 
 
 class BandSet(RecordModel):
-    medium_from: DecimalText = required(
+    medium_from: PositiveDecimalText = required(
         "The dollar loss where Medium starts (E1). Above 0.", proposal_name=True
     )
-    high_from: DecimalText = required(
+    high_from: PositiveDecimalText = required(
         "The dollar loss where High starts (E2). Above medium_from.", proposal_name=True
     )
-    critical_from: DecimalText = required(
+    critical_from: PositiveDecimalText = required(
         "The dollar loss where Critical starts (E3). Above high_from.", proposal_name=True
     )
     objective: Text | None = optional("What the band set is meant to achieve.")

@@ -1,16 +1,26 @@
-"""The `brg` command line."""
+"""The `brg` command line. The only place typed errors become a message and an exit code."""
 
-from typing import Annotated
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Annotated, NoReturn
 
 import typer
 
 from bearing_register import __version__
+from bearing_register.commands import explain as explain_command
+from bearing_register.commands import lint as lint_command
+from bearing_register.config import load_settings
+from bearing_register.errors import BearingRegisterError
+from bearing_register.logging_setup import configure_logging, new_request_id
 
 app = typer.Typer(
     add_completion=False,
     pretty_exceptions_enable=False,
     help="Bearing Register: an open-source, GRC-as-code risk register.",
 )
+
+USAGE_ERROR = 2
 
 
 def print_version(show: bool) -> None:
@@ -19,8 +29,30 @@ def print_version(show: bool) -> None:
         raise typer.Exit
 
 
-@app.command()
+def _run(command: str, action: Callable[[], int]) -> NoReturn:
+    """Run a command's action. A typed error becomes a plain message and the usage-error exit."""
+    try:
+        configure_logging(load_settings().log_level)
+        new_request_id()
+        status = action()
+    except BearingRegisterError as error:
+        message = str(error).removeprefix(".: ")
+        typer.echo(f"brg {command}: {message}", err=True)
+        logging.getLogger(__name__).error(
+            "command_failed",
+            extra={
+                "command": command,
+                "exit_code": USAGE_ERROR,
+                "error_type": type(error).__name__,
+            },
+        )
+        raise typer.Exit(USAGE_ERROR) from None
+    raise typer.Exit(status)
+
+
+@app.callback(invoke_without_command=True)
 def main(
+    context: typer.Context,
     version: Annotated[
         bool,
         typer.Option(
@@ -31,5 +63,28 @@ def main(
         ),
     ] = False,
 ) -> None:
-    """Bearing Register. Nothing else is available yet."""
-    typer.echo(f"brg {__version__}: run `brg --help`")
+    """Bearing Register."""
+    if context.invoked_subcommand is None:
+        typer.echo(f"brg {__version__}: run `brg --help`")
+
+
+@app.command()
+def lint(
+    root: Annotated[
+        Path | None,
+        typer.Option(help="The register folder. Default: the current folder (never searched for)."),
+    ] = None,
+) -> None:
+    """Check the register: schema, file names and rules. Exit 1 if any error is found."""
+    _run("lint", lambda: lint_command.run(root))
+
+
+@app.command()
+def explain(
+    code: Annotated[
+        str | None, typer.Argument(help="A rule code, such as BRG-E108 or e108.")
+    ] = None,
+    list_rules: Annotated[bool, typer.Option("--list", help="List every rule.")] = False,
+) -> None:
+    """Show a lint rule, why it exists and a passing and a failing example."""
+    _run("explain", lambda: explain_command.run(code, list_rules))

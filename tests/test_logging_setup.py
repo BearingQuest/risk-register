@@ -70,3 +70,14 @@ def test_reconfiguring_does_not_duplicate_handlers() -> None:
     assert len(logger.handlers) == 1
     assert logger.propagate is False
     assert logger.level == logging.INFO
+
+
+def test_the_count_fields_are_allowed_and_a_path_field_is_not(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO").info(
+        "done", extra={"errors": 1, "warnings": 2, "records": 3, "path": "risks/x.yaml"}
+    )
+    (entry,) = records(capsys)
+    assert (entry["errors"], entry["warnings"], entry["records"]) == (1, 2, 3)
+    assert "path" not in entry
