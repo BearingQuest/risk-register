@@ -165,9 +165,9 @@ def test_explain_a_known_code_in_any_spelling(spelling: str) -> None:
         assert part in result.stdout
 
 
-def test_explain_an_unknown_code_suggests_close_matches_and_exits_non_zero() -> None:
+def test_explain_an_unknown_code_suggests_close_matches_and_is_a_usage_error() -> None:
     result = runner.invoke(app, ["explain", "E109"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.stdout == ""
     assert "No rule BRG-E109." in result.stderr
     assert "BRG-E108" in result.stderr
@@ -175,7 +175,7 @@ def test_explain_an_unknown_code_suggests_close_matches_and_exits_non_zero() -> 
 
 def test_explain_a_far_off_code_points_at_the_list() -> None:
     result = runner.invoke(app, ["explain", "zzzzzzzz"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "--list" in result.stderr
 
 

@@ -54,5 +54,4 @@ def run(code: str | None, list_rules: bool) -> int:
         return 0
     close = difflib.get_close_matches(wanted, [*RULES, *RESERVED], n=3)
     hint = f" Did you mean {', '.join(close)}?" if close else " Try `brg explain --list`."
-    typer.echo(f"No rule {wanted}.{hint}", err=True)
-    return 1
+    raise typer.BadParameter(f"No rule {wanted}.{hint}", param_hint="CODE")
