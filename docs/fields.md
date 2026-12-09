@@ -219,9 +219,9 @@ its added categories are valid category ids in records and in `appetite.yaml`.
 | roles.yaml | `approvals.critical` | list of approver | always | 1 to 100 items; each a role, or owning-role or owning-executive | Who approves a Critical risk. | proposal: name |
 | roles.yaml | `governance` | role | always | up to 64 characters | The role whose approval a change to roles, appetite, scales or mode needs (R98). | proposal: name |
 | appetite.yaml | `default` | block | always |  | The band set every category uses unless it has its own. |  |
-| appetite.yaml | `default.medium_from` | decimal | always | 0 or more; up to 15 digits and 6 decimals | The dollar loss where Medium starts (E1). Above 0. | proposal: name |
-| appetite.yaml | `default.high_from` | decimal | always | 0 or more; up to 15 digits and 6 decimals | The dollar loss where High starts (E2). Above medium_from. | proposal: name |
-| appetite.yaml | `default.critical_from` | decimal | always | 0 or more; up to 15 digits and 6 decimals | The dollar loss where Critical starts (E3). Above high_from. | proposal: name |
+| appetite.yaml | `default.medium_from` | decimal | always | more than 0; up to 15 digits and 6 decimals | The dollar loss where Medium starts (E1). Above 0. | proposal: name |
+| appetite.yaml | `default.high_from` | decimal | always | more than 0; up to 15 digits and 6 decimals | The dollar loss where High starts (E2). Above medium_from. | proposal: name |
+| appetite.yaml | `default.critical_from` | decimal | always | more than 0; up to 15 digits and 6 decimals | The dollar loss where Critical starts (E3). Above high_from. | proposal: name |
 | appetite.yaml | `default.objective` | text | optional | 1 to 4,000 characters | What the band set is meant to achieve. |  |
 | appetite.yaml | `default.tolerance` | text | optional | 1 to 4,000 characters | The tolerance or limit. | proposal: name |
 | appetite.yaml | `default.indicator` | text | optional | 1 to 4,000 characters | What is watched to see where the register stands. |  |
@@ -229,9 +229,9 @@ its added categories are valid category ids in records and in `appetite.yaml`.
 | appetite.yaml | `default.response` | text | optional | 1 to 4,000 characters | What happens when a limit is crossed. |  |
 | appetite.yaml | `default.sample` | bool | optional | true or false | true marks a sample band set shipped with Bearing. Left out means the adopter's own. | proposal: name |
 | appetite.yaml | `categories` | mapping of category id to block | optional | 0 to 100 entries; each key a category id | Band sets for single categories, keyed by category id. A category's set wins over the default. | proposal: name |
-| appetite.yaml | `categories.<key>.medium_from` | decimal | always | 0 or more; up to 15 digits and 6 decimals | The dollar loss where Medium starts (E1). Above 0. | proposal: name |
-| appetite.yaml | `categories.<key>.high_from` | decimal | always | 0 or more; up to 15 digits and 6 decimals | The dollar loss where High starts (E2). Above medium_from. | proposal: name |
-| appetite.yaml | `categories.<key>.critical_from` | decimal | always | 0 or more; up to 15 digits and 6 decimals | The dollar loss where Critical starts (E3). Above high_from. | proposal: name |
+| appetite.yaml | `categories.<key>.medium_from` | decimal | always | more than 0; up to 15 digits and 6 decimals | The dollar loss where Medium starts (E1). Above 0. | proposal: name |
+| appetite.yaml | `categories.<key>.high_from` | decimal | always | more than 0; up to 15 digits and 6 decimals | The dollar loss where High starts (E2). Above medium_from. | proposal: name |
+| appetite.yaml | `categories.<key>.critical_from` | decimal | always | more than 0; up to 15 digits and 6 decimals | The dollar loss where Critical starts (E3). Above high_from. | proposal: name |
 | appetite.yaml | `categories.<key>.objective` | text | optional | 1 to 4,000 characters | What the band set is meant to achieve. |  |
 | appetite.yaml | `categories.<key>.tolerance` | text | optional | 1 to 4,000 characters | The tolerance or limit. | proposal: name |
 | appetite.yaml | `categories.<key>.indicator` | text | optional | 1 to 4,000 characters | What is watched to see where the register stands. |  |

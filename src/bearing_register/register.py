@@ -151,6 +151,7 @@ class RegisterLoad:
 
     Problems list the config files first (bearing, roles, appetite), then the records by
     record type, path, line and code. A config file that is absent or invalid is `None`.
+    `checked` counts the record files scanned, loaded or not; config files are not records.
     """
 
     records: tuple[LoadedRecord, ...]
@@ -158,6 +159,7 @@ class RegisterLoad:
     bearing: BearingConfig | None = None
     roles: RolesConfig | None = None
     appetite: AppetiteConfig | None = None
+    checked: int = 0
 
 
 _ORDER = {record_type: index for index, record_type in enumerate(RecordType)}
@@ -166,6 +168,7 @@ _ORDER = {record_type: index for index, record_type in enumerate(RecordType)}
 def load_register(root: Path) -> RegisterLoad:
     records: list[LoadedRecord] = []
     problems: list[tuple[RecordType, Problem]] = []
+    checked = 0
     with open_register(root) as register:
         bearing, config_problems = _load_config(register, "bearing.yaml", BearingConfig, None)
         context = {CATEGORY_IDS: adopter_category_ids(bearing)}
@@ -176,6 +179,7 @@ def load_register(root: Path) -> RegisterLoad:
         config_problems += found_roles + found_appetite
         for record_type in RecordType:
             for entry in register.scan(record_type):
+                checked += 1
                 path = f"{record_type.folder}/{entry.name}"
                 try:
                     data = register.read_record(record_type, entry.name)
@@ -199,6 +203,7 @@ def load_register(root: Path) -> RegisterLoad:
         bearing,
         roles,
         appetite,
+        checked,
     )
 
 

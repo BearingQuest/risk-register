@@ -348,3 +348,13 @@ def test_the_makefile_has_a_fields_target_that_regenerates_the_document() -> Non
     recipe = "\tuv run python -m bearing_register.schema.fieldref > docs/fields.md"
     assert makefile[index + 1] == recipe
     assert ".PHONY: help check audit hooks fields" in makefile
+
+
+def test_the_band_edges_say_more_than_zero_and_the_risk_decimals_keep_zero_or_more() -> None:
+    config = {(row.record_type, row.field): row for row in config_rows()}
+    for prefix in ("default", "categories.<key>"):
+        for edge in ("medium_from", "high_from", "critical_from"):
+            bound = config[("appetite.yaml", f"{prefix}.{edge}")].bound
+            assert bound == "more than 0; up to 15 digits and 6 decimals"
+    by_field = {(row.record_type, row.field): row for row in rows()}
+    assert by_field[("Risk", "fair.magnitude_usd.maximum")].bound.startswith("0 or more")

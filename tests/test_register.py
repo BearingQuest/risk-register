@@ -428,3 +428,14 @@ def test_records_and_problems_come_back_sorted_and_the_same_every_time(tmp_path:
     assert kinds == ["risks"] * len(bad) * 2 + ["issues", "controls"]
     risk_problems = [p for p in first.problems if p.path.startswith("risks/")]
     assert risk_problems == sorted(risk_problems, key=lambda p: (p.path, p.line or 0, p.code))
+
+
+def test_checked_counts_every_record_file_scanned_loaded_or_not_and_no_config_file(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "bearing.yaml").write_text("mode: live\n")
+    put(tmp_path, RISK, "R-0001-a.yaml", GOOD_RISK)
+    put(tmp_path, RISK, "R-0002-b.yaml", "title: [unclosed\n")
+    put(tmp_path, RISK, "notes.md", "x")
+    loaded = load_register(tmp_path)
+    assert (len(loaded.records), loaded.checked) == (1, 3)
