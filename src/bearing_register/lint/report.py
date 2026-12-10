@@ -18,12 +18,16 @@ THIS_BRANCH = "this branch"
 
 @dataclass(frozen=True)
 class Finding:
-    """One rule firing. `path` is None for a finding about the branch as a whole."""
+    """One rule firing. `path` is None for a finding about the branch as a whole.
+
+    `kind` picks one of the rule's why sentences; it is empty or one of `registry.KINDS`.
+    """
 
     code: str
     path: str | None
     line: int | None = None
     field: str = ""
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -57,7 +61,9 @@ def _field(name: str) -> str:
 
 def render_finding(finding: Finding) -> str:
     rule = RULES[finding.code]
-    sentence = rule.why.format(field=_field(finding.field))
+    variant = rule.variants.get(finding.kind)
+    why = variant.why if variant else rule.why
+    sentence = why.format(field=_field(finding.field))
     return f"{rule.severity} {rule.code} {_place(finding)}: {sentence}\n  Fix: {rule.fix}"
 
 

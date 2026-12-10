@@ -1,8 +1,12 @@
 """The rules `load_register` already enforces, registered so lint reports and explains them.
 
-Each finding comes from `load_register`; the function the decorators sit on marks that. Later
-rules decorate real checks. Messages are rendered from `why` and `fix` only (see report.py).
+Each finding comes from `load_register`; the function the decorators sit on (`no_findings`) marks
+that. The rules that compare records are in `rules_records.py`. Messages are rendered from `why`
+and `fix` only (see report.py).
 """
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from bearing_register.lint.examples import (
     BEARING,
@@ -11,7 +15,11 @@ from bearing_register.lint.examples import (
     RISK_PATH,
     risk_with,
 )
-from bearing_register.lint.registry import rule
+from bearing_register.lint.registry import Variant, no_findings, rule
+
+if TYPE_CHECKING:
+    from bearing_register.lint.report import Finding
+    from bearing_register.register import RegisterLoad
 
 PASSING_RISK = {RISK_PATH: RISK}
 
@@ -50,9 +58,10 @@ PASSING_RISK = {RISK_PATH: RISK}
     "BRG-E004",
     area="setup",
     title="Symlink, non-regular file or file over the size limit",
-    why="A file in the register is a link, is not a plain file or is over the size limit, "
-    "so it was not opened.",
-    fix="Replace it with a regular file under 256 KiB, inside the register folder.",
+    why="A file or folder in the register is a link, is not a plain file or folder or is over "
+    "the size limit, so it was not opened.",
+    fix="Replace it with a regular file under 256 KiB, or a real folder, inside the register "
+    "folder.",
     passing=PASSING_RISK,
     failing={RISK_PATH: OVERSIZE},
 )
@@ -69,10 +78,16 @@ PASSING_RISK = {RISK_PATH: RISK}
     "BRG-E100",
     area="setup",
     title="Field fails the schema",
-    why="A required field is missing or a value doesn't fit, at {field}.",
+    why="A value at {field} doesn't fit what the field allows.",
     fix="Give the field a value the field reference allows (docs/fields.md).",
     passing=PASSING_RISK,
-    failing={RISK_PATH: risk_with(drop="owner: security\n")},
+    failing={RISK_PATH: RISK.replace("owner: security", "owner: Not A Role")},
+    variants={
+        "missing": Variant(
+            why="A required field is missing, at {field}.",
+            failing={RISK_PATH: risk_with(drop="owner: security\n")},
+        )
+    },
 )
 @rule(
     "BRG-E102",
@@ -114,5 +129,6 @@ PASSING_RISK = {RISK_PATH: RISK}
         '      name: "Again"\n      covers: "people and sign-in"\n      csf_anchors: [PR.AA]\n'
     },
 )
-def raised_by_load_register() -> None:
-    """The ten findings below come from `load_register`, not from a check of their own."""
+def raised_by_load_register(register: RegisterLoad) -> Iterable[Finding]:
+    """The findings above come from `load_register`, not from a check of their own."""
+    return no_findings(register)

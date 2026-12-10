@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from bearing_register.cli import app
 from bearing_register.lint import registry
 from bearing_register.lint.examples import RISK, RISK_PATH, risk_with
-from bearing_register.lint.registry import RESERVED, RULES
+from bearing_register.lint.registry import MILESTONE, RESERVED, RULES
 
 runner = CliRunner()
 
@@ -196,11 +196,18 @@ def test_explain_a_far_off_code_points_at_the_list() -> None:
     ]
 
 
-@pytest.mark.parametrize(("code", "milestone"), sorted(RESERVED.items()))
-def test_explain_a_reserved_code_says_so_and_for_which_milestone(code: str, milestone: str) -> None:
+@pytest.mark.parametrize("code", sorted(RESERVED))
+def test_explain_a_reserved_code_says_so_and_names_no_milestone(code: str) -> None:
     result = runner.invoke(app, ["explain", code.lower()])
     assert result.exit_code == 0
-    assert f"{code} is reserved for {milestone}" in result.stdout
+    assert result.stdout.strip() == f"{code} is reserved. It is not a rule yet."
+
+
+def test_no_explain_output_names_a_milestone() -> None:
+    for code in [*RULES, *RESERVED]:
+        out = runner.invoke(app, ["explain", code]).stdout
+        assert out
+        assert not MILESTONE.search(out), code
 
 
 def test_explain_list_prints_every_registered_code_and_title() -> None:
@@ -229,3 +236,53 @@ def test_explain_cuts_a_very_long_example_for_the_screen() -> None:
     out = runner.invoke(app, ["explain", "e004"]).stdout
     assert "cut for display" in out
     assert len(out) < 3000
+
+
+def test_a_symlinked_record_folder_is_a_finding_and_exit_1_not_a_usage_error(
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real"
+    write_register(real, {"R-0001-x.yaml": RISK})
+    root = tmp_path / "register"
+    root.mkdir()
+    (root / "risks").symlink_to(real)
+    result = runner.invoke(app, ["lint", "--root", str(root)])
+    assert result.exit_code == 1
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("error BRG-E004 risks: A file or folder in the register")
+    assert lines[-1] == "1 error, 0 warnings in 0 records checked"
+
+
+def test_explain_e100_shows_the_default_sentence_and_every_variant() -> None:
+    out = runner.invoke(app, ["explain", "e100"]).stdout
+    assert "Why: A value at this field doesn't fit what the field allows." in out
+    assert "Why (missing): A required field is missing, at this field." in out
+    assert "Failing example:" in out
+    assert "Failing (missing) example:" in out
+
+
+def test_a_missing_field_and_a_wrong_value_get_their_own_sentences(tmp_path: Path) -> None:
+    write_register(tmp_path, {RISK_PATH: risk_with(drop="owner: security\n")})
+    missing = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
+    assert f"error BRG-E100 {RISK_PATH}:1: A required field is missing, at `owner`." in missing
+    write_register(tmp_path, {RISK_PATH: RISK.replace("likelihood: moderate", "likelihood: huge")})
+    wrong = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
+    assert "A value at `likelihood` doesn't fit what the field allows." in wrong
+    assert "huge" not in wrong
+
+
+def test_explain_shows_a_rules_detail_and_a_lint_message_never_does(tmp_path: Path) -> None:
+    out = runner.invoke(app, ["explain", "e111"]).stdout
+    assert f"Detail: {RULES['BRG-E111'].detail}" in out
+    assert "Detail:" not in runner.invoke(app, ["explain", "e104"]).stdout
+    write_register(tmp_path, {RISK_PATH: risk_with("related:\n  - R-0099\n")})
+    linted = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
+    assert "BRG-E111" in linted
+    assert RULES["BRG-E111"].detail not in linted
+    assert "failed to load" not in linted
+
+
+def test_every_lint_message_is_one_sentence(tmp_path: Path) -> None:
+    for code, shipped in RULES.items():
+        for text in (shipped.why, *(variant.why for variant in shipped.variants.values())):
+            assert not registry.SENTENCE_BREAK.search(text.strip()), code

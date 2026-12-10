@@ -12,10 +12,12 @@ The config files are read first, `bearing.yaml` before the rest, because its ado
 categories decide which category ids a record or an appetite entry may use. Config problems
 come before record problems. A missing config file is not a problem in M1.
 
-Only a register folder that can't be opened raises (`RegisterFsError`), because there is no
-file to blame.
+A record folder that is a symlink is a BRG-E004 problem at the folder, not an error. Only a
+register folder that can't be opened raises (`RegisterFsError`), because there is no file to
+blame.
 """
 
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,9 +25,10 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 from pydantic_core import ErrorDetails
 
-from bearing_register.core.ids import RecordType
+from bearing_register.core.ids import RecordId, RecordType, parse_id
+from bearing_register.core.slug import parse_record_filename
 from bearing_register.errors import InputError, RecordFileError, RegisterFsError
-from bearing_register.registerfs import RegisterFs, open_register
+from bearing_register.registerfs import CONFIG_FILES, UNSAFE_FILE, RegisterFs, open_register
 from bearing_register.schema.acceptance import Acceptance
 from bearing_register.schema.common import plain_tree
 from bearing_register.schema.config import (
@@ -129,20 +132,28 @@ _UNREADABLE_MESSAGE = "the file couldn't be read"
 
 @dataclass(frozen=True)
 class Problem:
-    """One thing wrong with one file. `field` is empty for a whole-file problem."""
+    """One thing wrong with one file. `field` is empty for a whole-file problem.
+
+    `kind` is `"missing"` for a required field that is absent and is empty otherwise; it comes from
+    the validation error's type, never from a value.
+    """
 
     code: str
     path: str
     field: str
     line: int | None
     message: str
+    kind: str = ""
 
 
 @dataclass(frozen=True)
 class LoadedRecord:
+    """A record that passed its model. `tree` is the loader's node tree, for lines."""
+
     record_type: RecordType
     path: str
     record: AnyRecord
+    tree: Mapping
 
 
 @dataclass(frozen=True)
@@ -152,6 +163,8 @@ class RegisterLoad:
     Problems list the config files first (bearing, roles, appetite), then the records by
     record type, path, line and code. A config file that is absent or invalid is `None`.
     `checked` counts the record files scanned, loaded or not; config files are not records.
+    `file_ids` holds the ID in the file name of every scanned record file whose name parses,
+    loaded or not: the record is there even when its file is broken.
     """
 
     records: tuple[LoadedRecord, ...]
@@ -160,14 +173,28 @@ class RegisterLoad:
     roles: RolesConfig | None = None
     appetite: AppetiteConfig | None = None
     checked: int = 0
+    file_ids: frozenset[RecordId] = frozenset()
 
 
-_ORDER = {record_type: index for index, record_type in enumerate(RecordType)}
+_FOLDER_ORDER = {record_type.folder: index for index, record_type in enumerate(RecordType)}
+_CONFIG_ORDER = {name: index for index, name in enumerate(CONFIG_FILES)}
+
+
+def finding_order(path: str | None, line: int | None, code: str) -> tuple[int, int, str, int, str]:
+    """The one order for problems and findings: the config files (bearing, roles, appetite),
+    then the records by record type, path, line and code, then anything not about a file."""
+    if path is None:
+        return (2, 0, "", line or 0, code)
+    if path in _CONFIG_ORDER:
+        return (0, _CONFIG_ORDER[path], "", line or 0, code)
+    folder = path.split("/", 1)[0]
+    return (1, _FOLDER_ORDER.get(folder, len(_FOLDER_ORDER)), path, line or 0, code)
 
 
 def load_register(root: Path) -> RegisterLoad:
     records: list[LoadedRecord] = []
-    problems: list[tuple[RecordType, Problem]] = []
+    problems: list[Problem] = []
+    file_ids: set[RecordId] = set()
     checked = 0
     with open_register(root) as register:
         bearing, config_problems = _load_config(register, "bearing.yaml", BearingConfig, None)
@@ -178,32 +205,42 @@ def load_register(root: Path) -> RegisterLoad:
         )
         config_problems += found_roles + found_appetite
         for record_type in RecordType:
-            for entry in register.scan(record_type):
+            try:
+                entries = register.scan(record_type)
+            except RegisterFsError as error:
+                if error.code != UNSAFE_FILE:
+                    raise
+                problems.append(_file_problem(UNSAFE_FILE, record_type.folder, None))
+                continue
+            for entry in entries:
                 checked += 1
                 path = f"{record_type.folder}/{entry.name}"
+                with suppress(InputError):  # a bad name is E103 below; there is no ID to note
+                    file_ids.add(parse_id(parse_record_filename(entry.name)[0]))
                 try:
                     data = register.read_record(record_type, entry.name)
                 except InputError:
-                    problems.append((record_type, _file_problem(BAD_FILE_NAME, path, None)))
+                    problems.append(_file_problem(BAD_FILE_NAME, path, None))
                     continue
                 except RegisterFsError as error:
-                    code = error.code or UNREADABLE
-                    problems.append((record_type, _file_problem(code, path, None)))
+                    problems.append(_file_problem(error.code or UNREADABLE, path, None))
                     continue
                 found = _validate(record_type, path, data, context)
                 if isinstance(found, LoadedRecord):
                     records.append(found)
                 else:
-                    problems.extend((record_type, problem) for problem in found)
-    records.sort(key=lambda loaded: (_ORDER[loaded.record_type], loaded.path))
-    problems.sort(key=lambda item: (_ORDER[item[0]], item[1].path, item[1].line or 0, item[1].code))
+                    problems.extend(found)
+    records.sort(key=lambda loaded: finding_order(loaded.path, None, ""))
+    problems = [*config_problems, *problems]
+    problems.sort(key=lambda problem: finding_order(problem.path, problem.line, problem.code))
     return RegisterLoad(
         tuple(records),
-        (*config_problems, *(problem for _, problem in problems)),
+        tuple(problems),
         bearing,
         roles,
         appetite,
         checked,
+        frozenset(file_ids),
     )
 
 
@@ -237,7 +274,7 @@ def _load_config[M: BaseModel](
 
 _FILE_MESSAGES = {
     BAD_FILE_NAME: _BAD_FILE_NAME_MESSAGE,
-    "BRG-E004": "the file isn't a regular file inside the register, or is too large",
+    "BRG-E004": "the file or folder isn't a regular one inside the register, or is too large",
     UNREADABLE: _UNREADABLE_MESSAGE,
 }
 
@@ -257,7 +294,7 @@ def _validate(
         record = MODELS[record_type].model_validate(plain_tree(root), context=context)
     except ValidationError as error:
         return [_problem(path, root, detail) for detail in error.errors(include_url=False)]
-    return LoadedRecord(record_type, path, record)
+    return LoadedRecord(record_type, path, record, root)
 
 
 def _problem(
@@ -280,7 +317,8 @@ def _problem(
         message = detail["msg"]
     else:
         message = messages.get(error_type, _DEFAULT_MESSAGE)
-    return Problem(code, path, field, line, message)
+    kind = "missing" if code == SCHEMA_FAILURE and error_type == "missing" else ""
+    return Problem(code, path, field, line, message, kind)
 
 
 def locate(

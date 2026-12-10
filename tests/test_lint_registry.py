@@ -48,6 +48,13 @@ def test_a_good_registration_is_kept_with_severity_from_the_code(fresh: dict) ->
         ({"failing": {}}, "needs a passing"),
         ({"area": "lifecycle"}, "outside the lifecycle group"),
         ({"area": "content"}, "outside the content group"),
+        ({"why": "First. Second."}, "more than one sentence"),
+        ({"why": "First sentence.\nSecond line"}, "more than one sentence"),
+        ({"why": "Is it? Yes."}, "more than one sentence"),
+        ({"title": "Reserved for M2"}, "names a milestone"),
+        ({"why": "Not before M3."}, "names a milestone"),
+        ({"detail": "Planned for M1."}, "names a milestone"),
+        ({"fix": "Wait for M4."}, "names a milestone"),
     ],
 )
 def test_a_bad_registration_fails(fresh: dict, changes: dict[str, object], message: str) -> None:
@@ -60,6 +67,85 @@ def test_a_bad_registration_fails(fresh: dict, changes: dict[str, object], messa
 def test_a_code_that_doesnt_match_the_pattern_fails(fresh: dict, code: str) -> None:
     with pytest.raises(ValueError, match="not a rule code"):
         register(code)
+
+
+def test_the_decorated_function_is_the_rules_check_and_comes_back_unchanged(fresh: dict) -> None:
+    def check(register: object) -> tuple[()]:
+        return ()
+
+    assert rule("BRG-E150", **GOOD)(check) is check  # type: ignore[arg-type,type-var]
+    assert fresh["BRG-E150"].check is check
+
+
+def test_a_rule_without_a_check_of_its_own_finds_nothing(fresh: dict) -> None:
+    kept = registry.Rule("BRG-E150", "error", "setup", "t", "w", "Do.", EXAMPLE, EXAMPLE)
+    assert kept.check is registry.no_findings
+    assert list(kept.check(None)) == []  # type: ignore[arg-type]
+
+
+def test_a_variant_for_a_known_kind_is_kept(fresh: dict) -> None:
+    variant = registry.Variant("Missing at {field}.", EXAMPLE)
+    register(variants={"missing": variant})
+    assert fresh["BRG-E150"].variants == {"missing": variant}
+
+
+@pytest.mark.parametrize(
+    ("kind", "variant", "message"),
+    [
+        ("invalid", registry.Variant("w", EXAMPLE), "not a problem kind"),
+        ("title\nforged", registry.Variant("w", EXAMPLE), "not a problem kind"),
+        ("missing", registry.Variant("w", {}), "needs a failing example"),
+        ("missing", registry.Variant("{other}", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("{", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("{0}", EXAMPLE), "can't fill"),
+    ],
+)
+def test_a_bad_variant_fails_and_registers_nothing(
+    fresh: dict, kind: str, variant: registry.Variant, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        register(variants={kind: variant})
+    assert not fresh
+
+
+def test_a_why_may_hold_a_file_name_a_token_and_one_trailing_stop(fresh: dict) -> None:
+    register(why="The owning role at {field} isn't defined in roles.yaml.")
+    register("BRG-E151", why="A value at {field} isn't v1.2 or roles.yaml")
+    assert len(fresh) == 2
+
+
+def test_detail_may_run_to_several_sentences_and_is_kept(fresh: dict) -> None:
+    register(detail="One thing. Another thing.")
+    assert fresh["BRG-E150"].detail == "One thing. Another thing."
+
+
+def test_a_rule_without_detail_has_none(fresh: dict) -> None:
+    register()
+    assert fresh["BRG-E150"].detail == ""
+
+
+@pytest.mark.parametrize(
+    ("variant", "message"),
+    [
+        (registry.Variant("One. Two.", EXAMPLE), "more than one sentence"),
+        (registry.Variant("Not before M2.", EXAMPLE), "names a milestone"),
+    ],
+)
+def test_a_variant_sentence_is_one_sentence_and_names_no_milestone(
+    fresh: dict, variant: registry.Variant, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        register(variants={"missing": variant})
+    assert not fresh
+
+
+def test_no_shipped_text_names_a_milestone_or_runs_to_two_sentences() -> None:
+    for shipped in RULES.values():
+        texts = [shipped.title, shipped.why, shipped.detail, shipped.fix]
+        texts += [variant.why for variant in shipped.variants.values()]
+        assert not any(registry.MILESTONE.search(text) for text in texts), shipped.code
+        for text in (shipped.why, *(variant.why for variant in shipped.variants.values())):
+            assert not registry.SENTENCE_BREAK.search(text.strip()), shipped.code
 
 
 def test_a_duplicate_code_fails(fresh: dict) -> None:
@@ -96,9 +182,20 @@ def test_each_area_takes_its_hundreds_digits(fresh: dict) -> None:
 # The shipped rules.
 
 
-def test_the_shipped_rules_are_the_ten_codes_load_register_emits() -> None:
-    codes = ("001", "002", "003", "004", "005", "100", "102", "103", "108", "112")
-    assert set(RULES) == {f"BRG-E{number}" for number in codes}
+LOADER_CODES = ("001", "002", "003", "004", "005", "100", "102", "103", "108", "112")
+RECORD_CODES = ("006", "104", "111")
+
+
+def test_the_shipped_rules_are_the_ten_loader_codes_and_the_three_record_rules() -> None:
+    assert set(RULES) == {f"BRG-E{number}" for number in (*LOADER_CODES, *RECORD_CODES)}
+
+
+def test_the_record_rules_have_checks_of_their_own_and_the_loader_rules_share_one() -> None:
+    for number in RECORD_CODES:
+        assert RULES[f"BRG-E{number}"].check is not registry.no_findings
+        assert RULES[f"BRG-E{number}"].check.__module__.endswith("rules_records")
+    loader_checks = {RULES[f"BRG-E{number}"].check for number in LOADER_CODES}
+    assert len(loader_checks) == 1
 
 
 def test_every_shipped_rule_is_complete_and_its_severity_matches_its_code() -> None:

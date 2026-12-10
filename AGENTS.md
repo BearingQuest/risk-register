@@ -30,8 +30,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `register.py` - `load_register(root)`: reads the config files first (`bearing.yaml`'s adopter
     categories reach `CategoryId` through the validation context), then every record through
     `open_register`, validates each file against its model, and returns records, config and
-    problems (code, path, field, line; config problems first: BRG-E005, or BRG-E112 for a category
-    clash); never raises for a bad file and never repeats a value from one
+    problems (code, path, field, line, kind; config problems first: BRG-E005, or BRG-E112 for a
+    category clash); never raises for a bad file and never repeats a value from one. A loaded record
+    keeps its node `tree` (for lines) and `file_ids` holds the ID in every parsed file name, loaded
+    or not; a symlinked record folder is a BRG-E004 problem, not an error; `finding_order` is the
+    one sort key for problems and findings
   - `data/` - files that ship in the package: `taxonomy.yaml`, read only through
     `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
     `read_bytes`, from a fixed allow-list of names)
@@ -39,10 +42,16 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     line and quote style; no aliases, tags, merge keys or duplicate keys)
   - `lint/` - the rule registry and report; no file I/O: `registry.py` (`@rule`, `RULES`, `RESERVED`;
     registration fails at import for no Fix text, a bad or duplicate or reserved code, the wrong
-    R38 area group, or no examples), `rules.py` (the ten rules `load_register` already enforces:
-    E001-E005, E100, E102, E103, E108, E112), `examples.py` (the valid risk the examples build on),
+    R38 area group, or no examples; `@rule` decorates a check, a function from the loaded register
+    to findings, and a rule may give a second why sentence per problem kind, `KINDS`, closed;
+    a why or variant sentence is one sentence, and no title, why, detail or fix names a milestone;
+    `detail` is extra explanation that only `brg explain` shows),
+    `rules.py` (the ten rules `load_register` already enforces: E001-E005, E100, E102, E103, E108,
+    E112; their check finds nothing), `rules_records.py` (E104, E111, E006: real checks on the
+    records that loaded), `examples.py` (the valid records and roles.yaml the examples build on),
     `report.py` (`Finding`, `LintResult`, the message and totals lines; no color) and `runner.py`
-    (`lint(root)`, `exit_status`: 1 only when an error exists)
+    (`lint(root)`: the loader's findings plus every check's, sorted once with `finding_order`;
+    `exit_status`: 1 only when an error exists)
   - `commands/` - `lint.py` and `explain.py`: what `brg lint` and `brg explain` do, called from `cli.py`
   - `cli.py` - the Typer app (`lint`, `explain`); the only place typed errors become a message and
     an exit code (a typed error is exit 2, as a usage error is)
@@ -72,9 +81,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     (`minimal/` and `full/`, all three files each; invented content)
   - `test_lint_registry.py`, `test_lint_report.py`, `test_lint_rules.py`, `test_lint_cli.py` - the
     registry refusals, the message and totals format and exit status, R94 (every rule's passing and
-    failing example, and the failing output against `tests/golden/lint/<code>.txt`; regenerate
-    with `pytest --update-golden`, then review the diff), and `brg lint` and `brg explain`
-    end to end, including a canary that must appear in no output or log
+    failing example, every variant's failing example, and the failing output against
+    `tests/golden/lint/<code>.txt` or `<code>.<kind>.txt`; regenerate with `pytest
+    --update-golden`, then review the diff), the E104, E111 and E006 cases (every Ref field of the
+    `full` fixture, a failed-to-load target, roles.yaml absent or invalid, one output order), and
+    `brg lint` and `brg explain` end to end, including a canary that must appear in no output or log
   - `_golden.py` - the golden helper and the writer for example registers (always a `tmp_path`);
     `conftest.py` adds `--update-golden`
   - `_records.py` - helpers the record tests share

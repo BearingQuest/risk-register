@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from _records import CANARY, FIXTURES, fixture_text
 
-from bearing_register.core.ids import RecordType
+from bearing_register.core.ids import RecordId, RecordType
 from bearing_register.errors import RegisterFsError
 from bearing_register.register import (
     AMBIGUOUS_VALUE,
@@ -15,6 +15,7 @@ from bearing_register.register import (
     SCHEMA_FAILURE,
     LoadedRecord,
     Problem,
+    finding_order,
     load_register,
     locate,
 )
@@ -128,6 +129,16 @@ def test_a_hand_written_computed_block_is_e108_on_the_computed_key_line(tmp_path
     assert problem.message == "computed values are written by brg, not by hand"
 
 
+def test_a_value_nested_deep_under_computed_is_e108_on_the_computed_key_line(
+    tmp_path: Path,
+) -> None:
+    text = GOOD_RISK + "computed:\n  a:\n    b:\n      c:\n        d: 1\n"
+    put(tmp_path, RISK, "R-0001-x.yaml", text)
+    problem = only_problem(tmp_path)
+    assert (problem.code, problem.field) == (COMPUTED_VALUE, "computed")
+    assert problem.line == len(GOOD_RISK.splitlines()) + 1
+
+
 def test_computed_null_is_e108_too(tmp_path: Path) -> None:
     put(tmp_path, RISK, "R-0001-x.yaml", GOOD_RISK + "computed: null\n")
     problem = only_problem(tmp_path)
@@ -152,6 +163,18 @@ def test_a_bad_value_is_e100_with_a_fixed_sentence_that_never_repeats_it(
     problem = only_problem(tmp_path)
     assert (problem.code, problem.field, problem.line) == (SCHEMA_FAILURE, "likelihood", 7)
     assert CANARY not in problem.message
+    assert problem.kind == ""
+
+
+def test_a_missing_required_field_is_kind_missing(tmp_path: Path) -> None:
+    put(tmp_path, RISK, "R-0001-x.yaml", GOOD_RISK.replace("owner: security\n", ""))
+    problem = only_problem(tmp_path)
+    assert (problem.code, problem.field, problem.kind) == (SCHEMA_FAILURE, "owner", "missing")
+
+
+def test_only_a_missing_field_has_a_kind(tmp_path: Path) -> None:
+    put(tmp_path, RISK, "R-0001-x.yaml", GOOD_RISK + "colour: red\n")
+    assert only_problem(tmp_path).kind == ""
 
 
 def test_an_opportunity_risk_is_e100_with_the_not_supported_sentence(tmp_path: Path) -> None:
@@ -220,15 +243,77 @@ def test_a_symlink_and_a_folder_in_a_record_folder_are_e004(tmp_path: Path) -> N
     ]
 
 
-def test_a_symlinked_record_folder_is_e004_at_the_folder(tmp_path: Path) -> None:
+def test_a_symlinked_record_folder_is_an_e004_problem_at_the_folder(tmp_path: Path) -> None:
     real = tmp_path / "real"
     real.mkdir()
     (real / "R-0001-x.yaml").write_text(GOOD_RISK)
     root = tmp_path / "register"
     root.mkdir()
     (root / "risks").symlink_to(real)
+    put(root, RecordType.ISSUE, "I-0001-x.yaml", fixture_text("minimal", RecordType.ISSUE))
+    result = load_register(root)
+    assert [(problem.code, problem.path, problem.line) for problem in result.problems] == [
+        ("BRG-E004", "risks", None)
+    ]
+    assert [loaded.path for loaded in result.records] == ["issues/I-0001-x.yaml"]
+    assert result.checked == 1
+
+
+def test_a_record_folder_error_that_isnt_e004_still_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: object, record_type: RecordType) -> list[object]:
+        raise RegisterFsError(record_type.folder, "can't be listed")
+
+    monkeypatch.setattr("bearing_register.registerfs.RegisterFs.scan", refuse)
+    with pytest.raises(RegisterFsError, match="can't be listed"):
+        load_register(tmp_path)
+
+
+def test_a_register_folder_that_cant_be_opened_still_raises(tmp_path: Path) -> None:
     with pytest.raises(RegisterFsError):
-        load_register(root)
+        load_register(tmp_path / "missing")
+
+
+def test_file_ids_hold_the_name_id_of_every_file_that_parses_loaded_or_not(
+    tmp_path: Path,
+) -> None:
+    put(tmp_path, RISK, "R-0001-x.yaml", GOOD_RISK)
+    put(tmp_path, RISK, "R-0002-broken.yaml", b"id: [unclosed\n")
+    put(tmp_path, RISK, "notes.md", "not a record")
+    result = load_register(tmp_path)
+    assert result.file_ids == {RecordId("R", 1), RecordId("R", 2)}
+    assert [loaded.path for loaded in result.records] == ["risks/R-0001-x.yaml"]
+
+
+def test_a_loaded_record_keeps_its_tree_for_lines(tmp_path: Path) -> None:
+    put(tmp_path, RISK, "R-0001-x.yaml", GOOD_RISK)
+    (loaded,) = load_register(tmp_path).records
+    assert locate(loaded.tree, ("id",), "")[0] == 1
+
+
+def test_finding_order_puts_config_then_record_types_then_path_line_and_code() -> None:
+    placed = [
+        ("appetite.yaml", 1, "BRG-E005"),
+        ("bearing.yaml", 9, "BRG-E005"),
+        ("roles.yaml", 2, "BRG-E005"),
+        ("risks/R-0001-a.yaml", 3, "BRG-E100"),
+        ("risks/R-0001-a.yaml", 3, "BRG-E104"),
+        ("risks/R-0002-b.yaml", None, "BRG-E004"),
+        ("issues/I-0001-a.yaml", 1, "BRG-E100"),
+        (None, None, "BRG-E310"),
+    ]
+    shuffled = [placed[i] for i in (7, 3, 6, 0, 5, 2, 4, 1)]
+    assert sorted(shuffled, key=lambda item: finding_order(*item)) == [
+        placed[1],
+        placed[2],
+        placed[0],
+        placed[3],
+        placed[4],
+        placed[5],
+        placed[6],
+        placed[7],
+    ]
 
 
 def test_every_problem_in_a_file_is_reported(tmp_path: Path) -> None:

@@ -1,3 +1,3 @@
-error BRG-E004 risks/R-0001-stolen-password.yaml: A file in the register is a link, is not a plain file or is over the size limit, so it was not opened.
-  Fix: Replace it with a regular file under 256 KiB, inside the register folder.
+error BRG-E004 risks/R-0001-stolen-password.yaml: A file or folder in the register is a link, is not a plain file or folder or is over the size limit, so it was not opened.
+  Fix: Replace it with a regular file under 256 KiB, or a real folder, inside the register folder.
 1 error, 0 warnings in 1 record checked
