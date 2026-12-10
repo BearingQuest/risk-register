@@ -261,6 +261,14 @@ def test_explain_e100_shows_the_default_sentence_and_every_variant() -> None:
     assert "Failing (missing) example:" in out
 
 
+def test_explain_shows_a_variants_own_fix_only_when_it_has_one() -> None:
+    e201 = runner.invoke(app, ["explain", "e201"]).stdout
+    assert "Fix: Add an active acceptance that names the risk" in e201
+    assert "Fix (self): Name the record that replaces this one in `superseded_by`." in e201
+    e200 = runner.invoke(app, ["explain", "e200"]).stdout
+    assert "Fix (" not in e200
+
+
 def test_a_missing_field_and_a_wrong_value_get_their_own_sentences(tmp_path: Path) -> None:
     write_register(tmp_path, {RISK_PATH: risk_with(drop="owner: security\n")})
     missing = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout

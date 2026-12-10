@@ -89,6 +89,17 @@ def test_a_variant_for_a_known_kind_is_kept(fresh: dict) -> None:
     assert fresh["BRG-E150"].variants == {"missing": variant}
 
 
+def test_a_variant_may_carry_its_own_fix_and_fix_for_falls_back_to_the_rules(fresh: dict) -> None:
+    own = registry.Variant("Missing at {field}.", EXAMPLE, fix="Add it.")
+    plain = registry.Variant("Wrong at {field}.", EXAMPLE)
+    register(variants={"missing": own, "condition": plain})
+    kept = fresh["BRG-E150"]
+    assert kept.fix_for("missing") == "Add it."
+    assert kept.fix_for("condition") == kept.fix
+    assert kept.fix_for("") == kept.fix
+    assert kept.fix_for("unknown") == kept.fix
+
+
 @pytest.mark.parametrize(
     ("kind", "variant", "message"),
     [
@@ -98,6 +109,9 @@ def test_a_variant_for_a_known_kind_is_kept(fresh: dict) -> None:
         ("missing", registry.Variant("{other}", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("{", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("{0}", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("w", EXAMPLE, fix=""), "empty Fix"),
+        ("missing", registry.Variant("w", EXAMPLE, fix="  \n"), "empty Fix"),
+        ("missing", registry.Variant("w", EXAMPLE, fix="Do it in M2."), "names a milestone"),
     ],
 )
 def test_a_bad_variant_fails_and_registers_nothing(

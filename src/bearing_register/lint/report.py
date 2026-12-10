@@ -64,7 +64,8 @@ def render_finding(finding: Finding) -> str:
     variant = rule.variants.get(finding.kind)
     why = variant.why if variant else rule.why
     sentence = why.format(field=_field(finding.field))
-    return f"{rule.severity} {rule.code} {_place(finding)}: {sentence}\n  Fix: {rule.fix}"
+    fix = rule.fix_for(finding.kind)
+    return f"{rule.severity} {rule.code} {_place(finding)}: {sentence}\n  Fix: {fix}"
 
 
 def _count(number: int, noun: str) -> str:

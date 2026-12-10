@@ -61,6 +61,22 @@ def test_a_kind_picks_the_variant_sentence_and_an_unknown_kind_the_default() -> 
         assert "forged" not in text
 
 
+def test_the_self_variant_renders_its_own_fix_and_a_variant_without_one_the_rules() -> None:
+    own = render_finding(Finding("BRG-E201", "issues/I-0001-x.yaml", 9, "superseded_by", "self"))
+    assert (
+        own.splitlines()[1] == "  Fix: Name the record that replaces this one in `superseded_by`."
+    )
+    base = render_finding(Finding("BRG-E201", "risks/R-0001-x.yaml", 3, "status"))
+    assert base.splitlines()[1] == f"  Fix: {RULES['BRG-E201'].fix}"
+    assert "acceptance" not in own
+    condition = RULES["BRG-E200"].variants["condition"]
+    assert condition.fix is None
+    fallback = render_finding(
+        Finding("BRG-E200", "risks/R-0001-x.yaml", 1, "category", "condition")
+    )
+    assert fallback.splitlines()[1] == f"  Fix: {RULES['BRG-E200'].fix}"
+
+
 def test_keyed_and_indexed_field_paths_are_printed() -> None:
     text = render_finding(Finding("BRG-E005", "appetite.yaml", 3, "categories.<key>.high_from[0]"))
     assert "`categories.<key>.high_from[0]`" in text

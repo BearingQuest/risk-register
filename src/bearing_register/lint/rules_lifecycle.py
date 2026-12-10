@@ -86,13 +86,13 @@ def required_fields_present(register: RegisterLoad) -> Iterable[Finding]:
     detail="Only an acceptance at status `active` counts: a `closed` or `superseded` one does not. "
     "The check is skipped while an acceptance file failed to load, because its status can't be "
     "seen and the loader reports that file.",
-    fix="Add an active acceptance that names the risk, or set its status back to `active`; for a "
-    "supersession, name the record that replaces this one.",
+    fix="Add an active acceptance that names the risk, or set the risk's status back to `active`.",
     passing={RISK_PATH: ACCEPTED_RISK, ACCEPTANCE_PATH: ACCEPTANCE},
     failing={RISK_PATH: ACCEPTED_RISK},
     variants={
         "self": Variant(
             why="The record is superseded by itself, at {field}.",
+            fix="Name the record that replaces this one in `superseded_by`.",
             failing={
                 ISSUE_PATH: ISSUE.replace("status: open", "status: superseded")
                 + "superseded_by: I-0001\n"

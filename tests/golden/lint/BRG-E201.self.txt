@@ -1,3 +1,3 @@
 error BRG-E201 issues/I-0001-backup-restore-failed.yaml:9: The record is superseded by itself, at `superseded_by`.
-  Fix: Add an active acceptance that names the risk, or set its status back to `active`; for a supersession, name the record that replaces this one.
+  Fix: Name the record that replaces this one in `superseded_by`.
 1 error, 0 warnings in 1 record checked

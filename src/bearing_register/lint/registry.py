@@ -58,10 +58,14 @@ RESERVED: Mapping[str, str] = MappingProxyType(
 
 @dataclass(frozen=True)
 class Variant:
-    """The why sentence for one problem kind, and a failing example that gives that kind."""
+    """The why sentence for one problem kind, and a failing example that gives that kind.
+
+    `fix` is the variant's own Fix line; without one the rule's applies.
+    """
 
     why: str
     failing: Example
+    fix: str | None = None
 
 
 def no_findings(register: RegisterLoad) -> Iterable[Finding]:
@@ -73,8 +77,8 @@ def no_findings(register: RegisterLoad) -> Iterable[Finding]:
 class Rule:
     """`why` is the one sentence of the message and may hold one `{field}` token.
 
-    A finding of a kind in `variants` uses that variant's sentence instead. `detail` is more
-    explanation that `brg explain` shows and a lint message never does.
+    A finding of a kind in `variants` uses that variant's sentence instead, and its Fix line when
+    it has one. `detail` is more explanation that `brg explain` shows and a lint message never does.
     """
 
     code: str
@@ -88,6 +92,11 @@ class Rule:
     check: Check = no_findings
     variants: Mapping[str, Variant] = field(default_factory=dict)
     detail: str = ""
+
+    def fix_for(self, kind: str) -> str:
+        """The Fix line for a finding of this kind: the variant's own, else the rule's."""
+        variant = self.variants.get(kind)
+        return variant.fix if variant and variant.fix else self.fix
 
 
 RULES: dict[str, Rule] = {}
@@ -119,7 +128,9 @@ def rule[F: Check](
     if SENTENCE_BREAK.search(why.strip()):
         raise ValueError(f"{code} why is more than one sentence (R35)")
     found = dict(variants or {})
-    for text in (title, why, detail, fix, *(variant.why for variant in found.values())):
+    texts = (title, why, detail, fix)
+    variant_texts = (text for v in found.values() for text in (v.why, v.fix or ""))
+    for text in (*texts, *variant_texts):
         if MILESTONE.search(text):
             raise ValueError(f"{code} text names a milestone")
     if not passing or not failing:
@@ -145,6 +156,8 @@ def _check_variant(code: str, kind: str, variant: Variant) -> None:
         raise ValueError(f"{code} variant {kind!r} needs a failing example")
     if SENTENCE_BREAK.search(variant.why.strip()):
         raise ValueError(f"{code} variant {kind!r} is more than one sentence (R35)")
+    if variant.fix is not None and not variant.fix.strip():
+        raise ValueError(f"{code} variant {kind!r} has an empty Fix text")
     try:
         variant.why.format(field="x")
     except KeyError, IndexError, ValueError:

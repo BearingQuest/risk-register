@@ -35,6 +35,7 @@ def describe(rule: Rule) -> str:
         ),
         *([f"Detail: {rule.detail}"] if rule.detail else []),
         f"Fix: {rule.fix}",
+        *(f"Fix ({kind}): {variant.fix}" for kind, variant in rule.variants.items() if variant.fix),
         "",
         *_example("Passing", rule.passing),
         "",
