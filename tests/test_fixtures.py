@@ -39,12 +39,21 @@ def test_each_set_holds_one_clean_record_of_each_type() -> None:
     assert len(list(FIXTURES.rglob("*.yaml"))) == 10
 
 
-def test_the_minimal_set_leaves_every_optional_field_empty() -> None:
+# The optional fields the minimal set fills because a status gate or a condition asks for them
+# (R25, and `scanner_finding_id` for a scanner finding), so the set lints clean.
+GATE_FILLED = {
+    RecordType.ISSUE: {"no_risk_reason"},
+    RecordType.FINDING: {"no_risk_reason", "scanner_finding_id"},
+}
+
+
+def test_the_minimal_set_leaves_every_optional_field_empty_but_the_gated_ones() -> None:
     for loaded in load_register(FIXTURES / "minimal").records:
         fields = type(loaded.record).model_fields
         required = {name for name, field in fields.items() if field.is_required()}
         empty = {path for path in unset(loaded.record) if "." not in path}
-        assert empty == set(fields) - required
+        filled = GATE_FILLED.get(loaded.record_type, set())
+        assert empty == set(fields) - required - filled
 
 
 def test_the_full_set_uses_every_field_except_the_computed_block() -> None:

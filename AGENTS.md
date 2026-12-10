@@ -15,7 +15,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `ids.py` (record types, prefixes, folders, ID parsing and numbering) and `slug.py` (slugs and
     `<ID>-<slug>.yaml` file names) and `frameworks.py` (the 22 CSF 2.0 category IDs and the ATT&CK and
     OWASP ID patterns; identifiers only) and `scales.py` (the fixed likelihood anchors and the impact
-    bands from E1 < E2 < E3; `Decimal` only; lower ends inclusive, top bands open)
+    bands from E1 < E2 < E3; `Decimal` only; lower ends inclusive, top bands open) and
+    `lifecycle.py` (the status gates as data: statuses in tiers, the fields each adds, the `ALWAYS`
+    and `CONDITIONS` rows, and `missing`; `closed` and `superseded` inherit no earlier gate; field
+    paths as in `docs/fields.md`; it reads no schema, a test checks the names)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
@@ -48,7 +51,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `detail` is extra explanation that only `brg explain` shows),
     `rules.py` (the ten rules `load_register` already enforces: E001-E005, E100, E102, E103, E108,
     E112; their check finds nothing), `rules_records.py` (E104, E111, E006: real checks on the
-    records that loaded), `examples.py` (the valid records and roles.yaml the examples build on),
+    records that loaded), `rules_lifecycle.py` (E200: the gate table applied to each loaded record,
+    with a `condition` variant; E201: an accepted risk needs an active acceptance, a record is not
+    superseded by itself; E202 is PR 10's), `examples.py` (the valid records and roles.yaml the
+    examples build on),
     `report.py` (`Finding`, `LintResult`, the message and totals lines; no color) and `runner.py`
     (`lint(root)`: the loader's findings plus every check's, sorted once with `finding_order`;
     `exit_status`: 1 only when an error exists)
@@ -86,6 +92,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     --update-golden`, then review the diff), the E104, E111 and E006 cases (every Ref field of the
     `full` fixture, a failed-to-load target, roles.yaml absent or invalid, one output order), and
     `brg lint` and `brg explain` end to end, including a canary that must appear in no output or log
+  - `test_lifecycle.py`, `test_lint_lifecycle.py` - the gate table (every path names a model field
+    and none shows `optional` in `docs/fields.md`; cumulative steps, terminal statuses, R25, the
+    conditions) and E200 and E201 end to end (field paths and lines, no echoed value, one output
+    order), and both fixture sets linting with no errors
   - `_golden.py` - the golden helper and the writer for example registers (always a `tmp_path`);
     `conftest.py` adds `--update-golden`
   - `_records.py` - helpers the record tests share

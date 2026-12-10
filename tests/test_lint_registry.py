@@ -184,10 +184,22 @@ def test_each_area_takes_its_hundreds_digits(fresh: dict) -> None:
 
 LOADER_CODES = ("001", "002", "003", "004", "005", "100", "102", "103", "108", "112")
 RECORD_CODES = ("006", "104", "111")
+LIFECYCLE_CODES = ("200", "201")
 
 
-def test_the_shipped_rules_are_the_ten_loader_codes_and_the_three_record_rules() -> None:
-    assert set(RULES) == {f"BRG-E{number}" for number in (*LOADER_CODES, *RECORD_CODES)}
+def test_the_shipped_rules_are_the_loader_record_and_lifecycle_codes() -> None:
+    shipped = (*LOADER_CODES, *RECORD_CODES, *LIFECYCLE_CODES)
+    assert set(RULES) == {f"BRG-E{number}" for number in shipped}
+
+
+def test_e202_is_not_registered_here() -> None:
+    assert "BRG-E202" not in RULES and "BRG-E202" not in registry.RESERVED
+
+
+def test_the_lifecycle_rules_have_checks_of_their_own() -> None:
+    for number in LIFECYCLE_CODES:
+        assert RULES[f"BRG-E{number}"].check is not registry.no_findings
+        assert RULES[f"BRG-E{number}"].check.__module__.endswith("rules_lifecycle")
 
 
 def test_the_record_rules_have_checks_of_their_own_and_the_loader_rules_share_one() -> None:

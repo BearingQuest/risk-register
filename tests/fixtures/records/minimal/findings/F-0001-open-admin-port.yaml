@@ -6,3 +6,5 @@ found_by: scanner
 found_on: 2026-11-30
 owner: platform-engineering
 created: 2026-12-02
+scanner_finding_id: SC-1042
+no_risk_reason: "Recorded for the audit trail."

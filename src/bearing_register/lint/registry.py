@@ -9,7 +9,7 @@ A rule also holds its check: a function that takes the loaded register and yield
 whose findings `load_register` already produces holds `no_findings`.
 
 A rule may carry more than one why sentence, one per problem kind (`KINDS`, a closed set). The kind
-comes from the loader's own error type, never from a record's value.
+comes from the loader's own error type or a rule's own check, never from a record's value.
 
 A message is one plain sentence (R35): registration refuses a `why` or a variant sentence that holds
 more than one. Whatever else a reader needs goes in the rule's `detail`, which only `brg explain`
@@ -38,8 +38,9 @@ type Severity = Literal["error", "warning"]
 type Example = Mapping[str, str]
 type Check = Callable[[RegisterLoad], Iterable[Finding]]
 
-# The problem kinds a rule may give its own sentence: a required field that is missing.
-KINDS = frozenset({"missing"})
+# The problem kinds a rule may give its own sentence: a required field that is missing, a field
+# that another field's value requires, and a record that names itself.
+KINDS = frozenset({"missing", "condition", "self"})
 
 # R38: the hundreds digit of the code says the area.
 AREA_DIGITS: dict[str, frozenset[str]] = {
