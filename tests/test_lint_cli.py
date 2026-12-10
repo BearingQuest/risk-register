@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from bearing_register.cli import app
 from bearing_register.lint import registry
 from bearing_register.lint.examples import RISK, RISK_PATH, risk_with
-from bearing_register.lint.registry import RESERVED, RULES
+from bearing_register.lint.registry import MILESTONE, RESERVED, RULES
 
 runner = CliRunner()
 
@@ -196,11 +196,18 @@ def test_explain_a_far_off_code_points_at_the_list() -> None:
     ]
 
 
-@pytest.mark.parametrize(("code", "milestone"), sorted(RESERVED.items()))
-def test_explain_a_reserved_code_says_so_and_for_which_milestone(code: str, milestone: str) -> None:
+@pytest.mark.parametrize("code", sorted(RESERVED))
+def test_explain_a_reserved_code_says_so_and_names_no_milestone(code: str) -> None:
     result = runner.invoke(app, ["explain", code.lower()])
     assert result.exit_code == 0
-    assert f"{code} is reserved for {milestone}" in result.stdout
+    assert result.stdout.strip() == f"{code} is reserved. It is not a rule yet."
+
+
+def test_no_explain_output_names_a_milestone() -> None:
+    for code in [*RULES, *RESERVED]:
+        out = runner.invoke(app, ["explain", code]).stdout
+        assert out
+        assert not MILESTONE.search(out), code
 
 
 def test_explain_list_prints_every_registered_code_and_title() -> None:
@@ -262,3 +269,20 @@ def test_a_missing_field_and_a_wrong_value_get_their_own_sentences(tmp_path: Pat
     wrong = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
     assert "A value at `likelihood` doesn't fit what the field allows." in wrong
     assert "huge" not in wrong
+
+
+def test_explain_shows_a_rules_detail_and_a_lint_message_never_does(tmp_path: Path) -> None:
+    out = runner.invoke(app, ["explain", "e111"]).stdout
+    assert f"Detail: {RULES['BRG-E111'].detail}" in out
+    assert "Detail:" not in runner.invoke(app, ["explain", "e104"]).stdout
+    write_register(tmp_path, {RISK_PATH: risk_with("related:\n  - R-0099\n")})
+    linted = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
+    assert "BRG-E111" in linted
+    assert RULES["BRG-E111"].detail not in linted
+    assert "failed to load" not in linted
+
+
+def test_every_lint_message_is_one_sentence(tmp_path: Path) -> None:
+    for code, shipped in RULES.items():
+        for text in (shipped.why, *(variant.why for variant in shipped.variants.values())):
+            assert not registry.SENTENCE_BREAK.search(text.strip()), code

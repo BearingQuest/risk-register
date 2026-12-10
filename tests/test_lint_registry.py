@@ -48,6 +48,13 @@ def test_a_good_registration_is_kept_with_severity_from_the_code(fresh: dict) ->
         ({"failing": {}}, "needs a passing"),
         ({"area": "lifecycle"}, "outside the lifecycle group"),
         ({"area": "content"}, "outside the content group"),
+        ({"why": "First. Second."}, "more than one sentence"),
+        ({"why": "First sentence.\nSecond line"}, "more than one sentence"),
+        ({"why": "Is it? Yes."}, "more than one sentence"),
+        ({"title": "Reserved for M2"}, "names a milestone"),
+        ({"why": "Not before M3."}, "names a milestone"),
+        ({"detail": "Planned for M1."}, "names a milestone"),
+        ({"fix": "Wait for M4."}, "names a milestone"),
     ],
 )
 def test_a_bad_registration_fails(fresh: dict, changes: dict[str, object], message: str) -> None:
@@ -99,6 +106,46 @@ def test_a_bad_variant_fails_and_registers_nothing(
     with pytest.raises(ValueError, match=message):
         register(variants={kind: variant})
     assert not fresh
+
+
+def test_a_why_may_hold_a_file_name_a_token_and_one_trailing_stop(fresh: dict) -> None:
+    register(why="The owning role at {field} isn't defined in roles.yaml.")
+    register("BRG-E151", why="A value at {field} isn't v1.2 or roles.yaml")
+    assert len(fresh) == 2
+
+
+def test_detail_may_run_to_several_sentences_and_is_kept(fresh: dict) -> None:
+    register(detail="One thing. Another thing.")
+    assert fresh["BRG-E150"].detail == "One thing. Another thing."
+
+
+def test_a_rule_without_detail_has_none(fresh: dict) -> None:
+    register()
+    assert fresh["BRG-E150"].detail == ""
+
+
+@pytest.mark.parametrize(
+    ("variant", "message"),
+    [
+        (registry.Variant("One. Two.", EXAMPLE), "more than one sentence"),
+        (registry.Variant("Not before M2.", EXAMPLE), "names a milestone"),
+    ],
+)
+def test_a_variant_sentence_is_one_sentence_and_names_no_milestone(
+    fresh: dict, variant: registry.Variant, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        register(variants={"missing": variant})
+    assert not fresh
+
+
+def test_no_shipped_text_names_a_milestone_or_runs_to_two_sentences() -> None:
+    for shipped in RULES.values():
+        texts = [shipped.title, shipped.why, shipped.detail, shipped.fix]
+        texts += [variant.why for variant in shipped.variants.values()]
+        assert not any(registry.MILESTONE.search(text) for text in texts), shipped.code
+        for text in (shipped.why, *(variant.why for variant in shipped.variants.values())):
+            assert not registry.SENTENCE_BREAK.search(text.strip()), shipped.code
 
 
 def test_a_duplicate_code_fails(fresh: dict) -> None:

@@ -10,6 +10,11 @@ whose findings `load_register` already produces holds `no_findings`.
 
 A rule may carry more than one why sentence, one per problem kind (`KINDS`, a closed set). The kind
 comes from the loader's own error type, never from a record's value.
+
+A message is one plain sentence (R35): registration refuses a `why` or a variant sentence that holds
+more than one. Whatever else a reader needs goes in the rule's `detail`, which only `brg explain`
+shows. No user-facing text (title, why, detail, fix) names a milestone; the milestones in `RESERVED`
+are for the code's own checks.
 """
 
 import re
@@ -23,6 +28,10 @@ if TYPE_CHECKING:
     from bearing_register.register import RegisterLoad
 
 CODE_PATTERN = re.compile(r"^BRG-[EW][0-9]{3}$")
+# A full stop, question mark or exclamation mark with more text after it ends one sentence and
+# starts another. A dot inside a name (roles.yaml) is followed by a letter, not a space.
+SENTENCE_BREAK = re.compile(r"[.!?]\s+\S|\n")
+MILESTONE = re.compile(r"\bM[1-4]\b")
 
 type Area = Literal["setup", "lifecycle", "change", "content"]
 type Severity = Literal["error", "warning"]
@@ -63,7 +72,8 @@ def no_findings(register: RegisterLoad) -> Iterable[Finding]:
 class Rule:
     """`why` is the one sentence of the message and may hold one `{field}` token.
 
-    A finding of a kind in `variants` uses that variant's sentence instead.
+    A finding of a kind in `variants` uses that variant's sentence instead. `detail` is more
+    explanation that `brg explain` shows and a lint message never does.
     """
 
     code: str
@@ -76,6 +86,7 @@ class Rule:
     failing: Example
     check: Check = no_findings
     variants: Mapping[str, Variant] = field(default_factory=dict)
+    detail: str = ""
 
 
 RULES: dict[str, Rule] = {}
@@ -91,6 +102,7 @@ def rule[F: Check](
     passing: Example,
     failing: Example,
     variants: Mapping[str, Variant] | None = None,
+    detail: str = "",
 ) -> Callable[[F], F]:
     """Register a rule, with the decorated function as its check, and return it unchanged."""
     if not CODE_PATTERN.fullmatch(code):
@@ -103,13 +115,20 @@ def rule[F: Check](
         raise ValueError(f"{code} is outside the {area} group (R38)")
     if not fix.strip():
         raise ValueError(f"{code} has no Fix text")
+    if SENTENCE_BREAK.search(why.strip()):
+        raise ValueError(f"{code} why is more than one sentence (R35)")
+    found = dict(variants or {})
+    for text in (title, why, detail, fix, *(variant.why for variant in found.values())):
+        if MILESTONE.search(text):
+            raise ValueError(f"{code} text names a milestone")
     if not passing or not failing:
         raise ValueError(f"{code} needs a passing and a failing example")
-    found = dict(variants or {})
     for kind, variant in found.items():
         _check_variant(code, kind, variant)
     severity: Severity = "error" if code[4] == "E" else "warning"
-    RULES[code] = Rule(code, severity, area, title, why, fix, passing, failing, variants=found)
+    RULES[code] = Rule(
+        code, severity, area, title, why, fix, passing, failing, variants=found, detail=detail
+    )
 
     def keep(function: F) -> F:
         RULES[code] = replace(RULES[code], check=function)
@@ -123,6 +142,8 @@ def _check_variant(code: str, kind: str, variant: Variant) -> None:
         raise ValueError(f"{code} has a variant for {kind!r}, which is not a problem kind")
     if not variant.failing:
         raise ValueError(f"{code} variant {kind!r} needs a failing example")
+    if SENTENCE_BREAK.search(variant.why.strip()):
+        raise ValueError(f"{code} variant {kind!r} is more than one sentence (R35)")
     try:
         variant.why.format(field="x")
     except KeyError, IndexError, ValueError:

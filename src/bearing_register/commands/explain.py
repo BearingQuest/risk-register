@@ -33,6 +33,7 @@ def describe(rule: Rule) -> str:
             f"Why ({kind}): {variant.why.format(field='this field')}"
             for kind, variant in rule.variants.items()
         ),
+        *([f"Detail: {rule.detail}"] if rule.detail else []),
         f"Fix: {rule.fix}",
         "",
         *_example("Passing", rule.passing),
@@ -56,7 +57,7 @@ def run(code: str | None, list_rules: bool) -> int:
         typer.echo(describe(RULES[wanted]))
         return 0
     if wanted in RESERVED:
-        typer.echo(f"{wanted} is reserved for {RESERVED[wanted]}. It is not a rule yet.")
+        typer.echo(f"{wanted} is reserved. It is not a rule yet.")
         return 0
     # Plain lines, not typer.BadParameter: Typer would draw a Rich panel whose colors and box
     # lines wrap to the terminal width and break the message.

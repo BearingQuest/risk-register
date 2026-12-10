@@ -63,9 +63,9 @@ def file_name_matches_id(register: RegisterLoad) -> Iterable[Finding]:
     "BRG-E111",
     area="setup",
     title="Reference to a record that doesn't exist",
-    why="The reference at {field} names a record that isn't in the register. A record whose "
-    "file failed to load counts as present, so a broken file gives its own error and not "
-    "one of these.",
+    why="The reference at {field} names a record that isn't in the register.",
+    detail="A record whose file failed to load counts as present, so a broken file gives its "
+    "own error and not one of these.",
     fix="Correct the ID, or add the record it names.",
     passing={RISK_PATH: risk_with("related:\n  - R-0002\n"), RISK_TWO_PATH: RISK_TWO},
     failing={RISK_PATH: risk_with("related:\n  - R-0099\n")},
@@ -82,8 +82,9 @@ def references_exist(register: RegisterLoad) -> Iterable[Finding]:
     "BRG-E006",
     area="setup",
     title="Owning role not in roles.yaml",
-    why="The owning role at {field} isn't defined in roles.yaml. The check is skipped when "
-    "roles.yaml is absent (it is optional in M1) and when it is invalid (BRG-E005 reports that).",
+    why="The owning role at {field} isn't defined in roles.yaml.",
+    detail="The check is skipped when roles.yaml is absent, and when it is invalid (BRG-E005 "
+    "reports that).",
     fix="Use a role defined in roles.yaml, or add the role there.",
     passing={"roles.yaml": roles_with("security"), RISK_PATH: RISK},
     failing={"roles.yaml": roles_with("finance"), RISK_PATH: RISK},

@@ -43,7 +43,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `lint/` - the rule registry and report; no file I/O: `registry.py` (`@rule`, `RULES`, `RESERVED`;
     registration fails at import for no Fix text, a bad or duplicate or reserved code, the wrong
     R38 area group, or no examples; `@rule` decorates a check, a function from the loaded register
-    to findings, and a rule may give a second why sentence per problem kind, `KINDS`, closed),
+    to findings, and a rule may give a second why sentence per problem kind, `KINDS`, closed;
+    a why or variant sentence is one sentence, and no title, why, detail or fix names a milestone;
+    `detail` is extra explanation that only `brg explain` shows),
     `rules.py` (the ten rules `load_register` already enforces: E001-E005, E100, E102, E103, E108,
     E112; their check finds nothing), `rules_records.py` (E104, E111, E006: real checks on the
     records that loaded), `examples.py` (the valid records and roles.yaml the examples build on),
