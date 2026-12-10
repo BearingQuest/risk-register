@@ -69,12 +69,13 @@ def test_the_self_variant_renders_its_own_fix_and_a_variant_without_one_the_rule
     base = render_finding(Finding("BRG-E201", "risks/R-0001-x.yaml", 3, "status"))
     assert base.splitlines()[1] == f"  Fix: {RULES['BRG-E201'].fix}"
     assert "acceptance" not in own
-    condition = RULES["BRG-E200"].variants["condition"]
-    assert condition.fix is None
-    fallback = render_finding(
-        Finding("BRG-E200", "risks/R-0001-x.yaml", 1, "category", "condition")
+    condition = render_finding(Finding("BRG-E200", "risks/R-0001-x.yaml", 1, "x", "condition"))
+    assert condition.splitlines()[1] == (
+        "  Fix: Add the field named, or change the field that requires it."
     )
-    assert fallback.splitlines()[1] == f"  Fix: {RULES['BRG-E200'].fix}"
+    for kind in ("", "unknown"):
+        base = render_finding(Finding("BRG-E200", "risks/R-0001-x.yaml", 1, "category", kind))
+        assert base.splitlines()[1] == "  Fix: Add the field named."
 
 
 def test_keyed_and_indexed_field_paths_are_printed() -> None:

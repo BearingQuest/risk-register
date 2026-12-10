@@ -266,7 +266,11 @@ def test_explain_shows_a_variants_own_fix_only_when_it_has_one() -> None:
     assert "Fix: Add an active acceptance that names the risk" in e201
     assert "Fix (self): Name the record that replaces this one in `superseded_by`." in e201
     e200 = runner.invoke(app, ["explain", "e200"]).stdout
-    assert "Fix (" not in e200
+    assert "Fix: Add the field named.\n" in e200
+    assert "Fix (condition): Add the field named, or change the field that requires it." in e200
+    e100 = runner.invoke(app, ["explain", "e100"]).stdout
+    assert "Why (missing):" in e100
+    assert "Fix (" not in e100
 
 
 def test_a_missing_field_and_a_wrong_value_get_their_own_sentences(tmp_path: Path) -> None:

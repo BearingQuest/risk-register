@@ -54,13 +54,15 @@ def _line(tree: Mapping, path: Loc) -> int:
     "`assessing`, and a current control baseline and a response from `active`. `closed` and "
     "`superseded` can follow any status and ask for nothing earlier; `superseded` needs "
     "`superseded_by`. An issue or finding needs `risks` or `no_risk_reason` at every status. "
-    "`docs/fields.md` shows when each field is required.",
-    fix="Add the field named, or set the status back to the step the record has reached.",
+    "`docs/fields.md` shows when each field is required. Where a status asks for the field, "
+    "setting the status back to the step the record has reached also clears the finding.",
+    fix="Add the field named.",
     passing={RISK_PATH: RISK},
     failing={RISK_PATH: RISK.replace("status: identified", "status: assessing")},
     variants={
         "condition": Variant(
             why="Another field's value requires {field}, and it is missing.",
+            fix="Add the field named, or change the field that requires it.",
             failing={RISK_PATH: risk_with("response:\n  kind: transfer\n")},
         )
     },
