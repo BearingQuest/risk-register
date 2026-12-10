@@ -229,3 +229,36 @@ def test_explain_cuts_a_very_long_example_for_the_screen() -> None:
     out = runner.invoke(app, ["explain", "e004"]).stdout
     assert "cut for display" in out
     assert len(out) < 3000
+
+
+def test_a_symlinked_record_folder_is_a_finding_and_exit_1_not_a_usage_error(
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real"
+    write_register(real, {"R-0001-x.yaml": RISK})
+    root = tmp_path / "register"
+    root.mkdir()
+    (root / "risks").symlink_to(real)
+    result = runner.invoke(app, ["lint", "--root", str(root)])
+    assert result.exit_code == 1
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("error BRG-E004 risks: A file or folder in the register")
+    assert lines[-1] == "1 error, 0 warnings in 0 records checked"
+
+
+def test_explain_e100_shows_the_default_sentence_and_every_variant() -> None:
+    out = runner.invoke(app, ["explain", "e100"]).stdout
+    assert "Why: A value at this field doesn't fit what the field allows." in out
+    assert "Why (missing): A required field is missing, at this field." in out
+    assert "Failing example:" in out
+    assert "Failing (missing) example:" in out
+
+
+def test_a_missing_field_and_a_wrong_value_get_their_own_sentences(tmp_path: Path) -> None:
+    write_register(tmp_path, {RISK_PATH: risk_with(drop="owner: security\n")})
+    missing = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
+    assert f"error BRG-E100 {RISK_PATH}:1: A required field is missing, at `owner`." in missing
+    write_register(tmp_path, {RISK_PATH: RISK.replace("likelihood: moderate", "likelihood: huge")})
+    wrong = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
+    assert "A value at `likelihood` doesn't fit what the field allows." in wrong
+    assert "huge" not in wrong

@@ -94,7 +94,8 @@ def load_mapping(data: bytes) -> Mapping:
 
 def _decode(data: bytes) -> str:
     if len(data) > MAX_BYTES:
-        raise RecordFileError("BRG-E002", f"the file is larger than {MAX_BYTES // 1024} KiB")
+        # BRG-E004 like `registerfs`'s refusal: one code for the size limit, whichever path hits it.
+        raise RecordFileError("BRG-E004", f"the file is larger than {MAX_BYTES // 1024} KiB")
     if data.startswith(_UTF8_BOM):
         raise RecordFileError(
             "BRG-E001", f"the file starts with a byte order mark; {_SAVE_AS_UTF8}"

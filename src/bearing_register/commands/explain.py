@@ -29,12 +29,18 @@ def describe(rule: Rule) -> str:
     lines = [
         f"{rule.code}  {rule.severity}  {rule.title}",
         f"Why: {rule.why.format(field='this field')}",
+        *(
+            f"Why ({kind}): {variant.why.format(field='this field')}"
+            for kind, variant in rule.variants.items()
+        ),
         f"Fix: {rule.fix}",
         "",
         *_example("Passing", rule.passing),
         "",
         *_example("Failing", rule.failing),
     ]
+    for kind, variant in rule.variants.items():
+        lines += ["", *_example(f"Failing ({kind})", variant.failing)]
     return "\n".join(lines)
 
 

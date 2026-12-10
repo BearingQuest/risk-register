@@ -62,6 +62,45 @@ def test_a_code_that_doesnt_match_the_pattern_fails(fresh: dict, code: str) -> N
         register(code)
 
 
+def test_the_decorated_function_is_the_rules_check_and_comes_back_unchanged(fresh: dict) -> None:
+    def check(register: object) -> tuple[()]:
+        return ()
+
+    assert rule("BRG-E150", **GOOD)(check) is check  # type: ignore[arg-type,type-var]
+    assert fresh["BRG-E150"].check is check
+
+
+def test_a_rule_without_a_check_of_its_own_finds_nothing(fresh: dict) -> None:
+    kept = registry.Rule("BRG-E150", "error", "setup", "t", "w", "Do.", EXAMPLE, EXAMPLE)
+    assert kept.check is registry.no_findings
+    assert list(kept.check(None)) == []  # type: ignore[arg-type]
+
+
+def test_a_variant_for_a_known_kind_is_kept(fresh: dict) -> None:
+    variant = registry.Variant("Missing at {field}.", EXAMPLE)
+    register(variants={"missing": variant})
+    assert fresh["BRG-E150"].variants == {"missing": variant}
+
+
+@pytest.mark.parametrize(
+    ("kind", "variant", "message"),
+    [
+        ("invalid", registry.Variant("w", EXAMPLE), "not a problem kind"),
+        ("title\nforged", registry.Variant("w", EXAMPLE), "not a problem kind"),
+        ("missing", registry.Variant("w", {}), "needs a failing example"),
+        ("missing", registry.Variant("{other}", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("{", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("{0}", EXAMPLE), "can't fill"),
+    ],
+)
+def test_a_bad_variant_fails_and_registers_nothing(
+    fresh: dict, kind: str, variant: registry.Variant, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        register(variants={kind: variant})
+    assert not fresh
+
+
 def test_a_duplicate_code_fails(fresh: dict) -> None:
     register()
     with pytest.raises(ValueError, match="already registered"):
@@ -96,9 +135,20 @@ def test_each_area_takes_its_hundreds_digits(fresh: dict) -> None:
 # The shipped rules.
 
 
-def test_the_shipped_rules_are_the_ten_codes_load_register_emits() -> None:
-    codes = ("001", "002", "003", "004", "005", "100", "102", "103", "108", "112")
-    assert set(RULES) == {f"BRG-E{number}" for number in codes}
+LOADER_CODES = ("001", "002", "003", "004", "005", "100", "102", "103", "108", "112")
+RECORD_CODES = ("006", "104", "111")
+
+
+def test_the_shipped_rules_are_the_ten_loader_codes_and_the_three_record_rules() -> None:
+    assert set(RULES) == {f"BRG-E{number}" for number in (*LOADER_CODES, *RECORD_CODES)}
+
+
+def test_the_record_rules_have_checks_of_their_own_and_the_loader_rules_share_one() -> None:
+    for number in RECORD_CODES:
+        assert RULES[f"BRG-E{number}"].check is not registry.no_findings
+        assert RULES[f"BRG-E{number}"].check.__module__.endswith("rules_records")
+    loader_checks = {RULES[f"BRG-E{number}"].check for number in LOADER_CODES}
+    assert len(loader_checks) == 1
 
 
 def test_every_shipped_rule_is_complete_and_its_severity_matches_its_code() -> None:

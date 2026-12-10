@@ -41,15 +41,24 @@ def test_a_branch_level_finding_says_this_branch() -> None:
 
 
 def test_the_field_name_fills_the_token_and_an_empty_one_reads_this_file() -> None:
-    assert "at `owner`." in render_finding(Finding("BRG-E100", "risks/x.yaml", 1, "owner"))
-    assert "at this file." in render_finding(Finding("BRG-E100", "risks/x.yaml", 1, ""))
+    assert "at `owner` doesn't" in render_finding(Finding("BRG-E100", "risks/x.yaml", 1, "owner"))
+    assert "at this file doesn't" in render_finding(Finding("BRG-E100", "risks/x.yaml", 1, ""))
 
 
 @pytest.mark.parametrize("field", ["a b", "title\nforged: line", "x`y", "$(x)", "é"])
 def test_a_field_that_isnt_a_plain_path_is_not_printed(field: str) -> None:
     text = render_finding(Finding("BRG-E100", "risks/x.yaml", 1, field))
     assert field not in text
-    assert "at this file." in text
+    assert "at this file doesn't" in text
+
+
+def test_a_kind_picks_the_variant_sentence_and_an_unknown_kind_the_default() -> None:
+    missing = render_finding(Finding("BRG-E100", "risks/x.yaml", 1, "owner", "missing"))
+    assert "A required field is missing, at `owner`." in missing
+    for kind in ("", "invalid", "title\nforged"):
+        text = render_finding(Finding("BRG-E100", "risks/x.yaml", 1, "owner", kind))
+        assert "A value at `owner` doesn't fit what the field allows." in text
+        assert "forged" not in text
 
 
 def test_keyed_and_indexed_field_paths_are_printed() -> None:

@@ -143,7 +143,7 @@ def test_a_file_of_exactly_the_size_limit_loads_and_one_byte_more_is_refused() -
     assert len(at_limit) == MAX_BYTES
     assert len(scalar(load(at_limit).entries["a"]).text) == len(filler)
     error = refused(f"{prefix}{filler}x{suffix}")
-    assert error.code == "BRG-E002"
+    assert error.code == "BRG-E004"  # the size limit is E004 on every path (registerfs too)
 
 
 def test_nesting_at_the_limit_loads_and_one_level_more_is_refused() -> None:
