@@ -89,6 +89,17 @@ def test_a_variant_for_a_known_kind_is_kept(fresh: dict) -> None:
     assert fresh["BRG-E150"].variants == {"missing": variant}
 
 
+def test_a_variant_may_carry_its_own_fix_and_fix_for_falls_back_to_the_rules(fresh: dict) -> None:
+    own = registry.Variant("Missing at {field}.", EXAMPLE, fix="Add it.")
+    plain = registry.Variant("Wrong at {field}.", EXAMPLE)
+    register(variants={"missing": own, "condition": plain})
+    kept = fresh["BRG-E150"]
+    assert kept.fix_for("missing") == "Add it."
+    assert kept.fix_for("condition") == kept.fix
+    assert kept.fix_for("") == kept.fix
+    assert kept.fix_for("unknown") == kept.fix
+
+
 @pytest.mark.parametrize(
     ("kind", "variant", "message"),
     [
@@ -98,6 +109,9 @@ def test_a_variant_for_a_known_kind_is_kept(fresh: dict) -> None:
         ("missing", registry.Variant("{other}", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("{", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("{0}", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("w", EXAMPLE, fix=""), "empty Fix"),
+        ("missing", registry.Variant("w", EXAMPLE, fix="  \n"), "empty Fix"),
+        ("missing", registry.Variant("w", EXAMPLE, fix="Do it in M2."), "names a milestone"),
     ],
 )
 def test_a_bad_variant_fails_and_registers_nothing(
@@ -184,10 +198,22 @@ def test_each_area_takes_its_hundreds_digits(fresh: dict) -> None:
 
 LOADER_CODES = ("001", "002", "003", "004", "005", "100", "102", "103", "108", "112")
 RECORD_CODES = ("006", "104", "111")
+LIFECYCLE_CODES = ("200", "201")
 
 
-def test_the_shipped_rules_are_the_ten_loader_codes_and_the_three_record_rules() -> None:
-    assert set(RULES) == {f"BRG-E{number}" for number in (*LOADER_CODES, *RECORD_CODES)}
+def test_the_shipped_rules_are_the_loader_record_and_lifecycle_codes() -> None:
+    shipped = (*LOADER_CODES, *RECORD_CODES, *LIFECYCLE_CODES)
+    assert set(RULES) == {f"BRG-E{number}" for number in shipped}
+
+
+def test_e202_is_not_registered_here() -> None:
+    assert "BRG-E202" not in RULES and "BRG-E202" not in registry.RESERVED
+
+
+def test_the_lifecycle_rules_have_checks_of_their_own() -> None:
+    for number in LIFECYCLE_CODES:
+        assert RULES[f"BRG-E{number}"].check is not registry.no_findings
+        assert RULES[f"BRG-E{number}"].check.__module__.endswith("rules_lifecycle")
 
 
 def test_the_record_rules_have_checks_of_their_own_and_the_loader_rules_share_one() -> None:

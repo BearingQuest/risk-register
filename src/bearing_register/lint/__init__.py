@@ -4,6 +4,7 @@ Importing this package registers every rule.
 """
 
 from bearing_register.lint import rules as rules
+from bearing_register.lint import rules_lifecycle as rules_lifecycle
 from bearing_register.lint import rules_records as rules_records
 
-__all__ = ["rules", "rules_records"]
+__all__ = ["rules", "rules_lifecycle", "rules_records"]

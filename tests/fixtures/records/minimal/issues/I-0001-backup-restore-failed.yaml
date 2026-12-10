@@ -5,3 +5,4 @@ what_happened: "The restore test on the reporting database stopped with a checks
 occurred_on: 2026-11-28
 owner: it-operations
 created: 2026-12-02
+no_risk_reason: "Recorded for the audit trail."

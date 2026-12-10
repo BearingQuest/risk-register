@@ -17,6 +17,38 @@ created: 2026-12-02
 """
 RISK_TWO_PATH = "risks/R-0002-reused-passwords.yaml"
 RISK_TWO = RISK.replace("R-0001", "R-0002")
+# An accepted risk with every field its status gates ask for, so only a missing acceptance fails.
+ACCEPTED_RISK = (
+    RISK.replace("status: identified", "status: accepted")
+    + """\
+category: identity-and-access
+current_control_baseline: "Password policy only."
+response:
+  kind: accept
+  rationale: "The cost of a fix outweighs the exposure."
+"""
+)
+ACCEPTANCE_PATH = "acceptances/A-0001-stolen-password.yaml"
+ACCEPTANCE = """\
+id: A-0001
+status: active
+risk: R-0001
+rationale: "The cost of a fix outweighs the exposure."
+decided_on: 2026-12-02
+expires_on: 2027-03-02
+created: 2026-12-02
+"""
+ISSUE_PATH = "issues/I-0001-backup-restore-failed.yaml"
+ISSUE = """\
+id: I-0001
+status: open
+title: Nightly backup failed to restore in a test
+what_happened: "The restore test stopped with a checksum error."
+occurred_on: 2026-11-28
+owner: it-operations
+created: 2026-12-02
+no_risk_reason: "Recorded for the audit trail."
+"""
 BEARING = "mode: live\n"
 # One byte over the size cap, so the file is refused before it is parsed.
 OVERSIZE = "title: " + "a" * MAX_BYTES + "\n"

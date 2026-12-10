@@ -47,4 +47,6 @@ class Control(RecordModel):
         "Risks this control reduces; at least one when present."
     )
     csf_refs: Items[CsfId] | None = optional("NIST CSF 2.0 categories.")
-    superseded_by: ControlRef | None = optional("The control that replaces this one.")
+    superseded_by: ControlRef | None = optional(
+        "The control that replaces this one.", gate="at superseded"
+    )

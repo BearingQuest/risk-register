@@ -58,8 +58,8 @@ mapping (a role, a category).
 | Risk | `assessment.inherent.fair.magnitude_usd.most_likely` | decimal | optional | 0 or more; up to 15 digits and 6 decimals | Most likely value. | proposal: type |
 | Risk | `assessment.inherent.fair.magnitude_usd.maximum` | decimal | optional | 0 or more; up to 15 digits and 6 decimals | Highest plausible value. | proposal: type |
 | Risk | `assessment.target_residual` | block | when a treatment is planned |  | The level a planned treatment aims for. |  |
-| Risk | `assessment.target_residual.likelihood` | level | optional | very_low to very_high | Likelihood level at this position. |  |
-| Risk | `assessment.target_residual.impact` | level | optional | very_low to very_high | Impact level at this position. |  |
+| Risk | `assessment.target_residual.likelihood` | level | when a treatment is planned | very_low to very_high | Likelihood level at this position. |  |
+| Risk | `assessment.target_residual.impact` | level | when a treatment is planned | very_low to very_high | Impact level at this position. |  |
 | Risk | `assessment.target_residual.control_baseline` | text | optional | 1 to 4,000 characters | The controls assumed at this position. |  |
 | Risk | `assessment.target_residual.fair` | block | optional |  | Loss-model inputs at this position. | proposal: type |
 | Risk | `assessment.target_residual.fair.frequency_per_year` | block | optional |  | How often the event could happen per year. | proposal: type |
@@ -71,8 +71,8 @@ mapping (a role, a category).
 | Risk | `assessment.target_residual.fair.magnitude_usd.most_likely` | decimal | optional | 0 or more; up to 15 digits and 6 decimals | Most likely value. | proposal: type |
 | Risk | `assessment.target_residual.fair.magnitude_usd.maximum` | decimal | optional | 0 or more; up to 15 digits and 6 decimals | Highest plausible value. | proposal: type |
 | Risk | `response` | block | at active |  | The chosen response. |  |
-| Risk | `response.kind` | choice | optional | accept \| avoid \| mitigate \| transfer \| share | How the organisation responds to the risk. |  |
-| Risk | `response.rationale` | text | optional | 1 to 4,000 characters | Why this response was chosen. |  |
+| Risk | `response.kind` | choice | at active | accept \| avoid \| mitigate \| transfer \| share | How the organisation responds to the risk. |  |
+| Risk | `response.rationale` | text | at active | 1 to 4,000 characters | Why this response was chosen. |  |
 | Risk | `response.contingency` | text | when the response calls for it | 1 to 4,000 characters | What happens if the risk occurs. |  |
 | Risk | `response.trigger` | text | when a contingency is set | 1 to 4,000 characters | What sets the contingency off. | proposal: type |
 | Risk | `response.secondary_risks` | list of ref | when the response calls for it | 0 to 100 items; each R-0042 | Risks the response itself creates. |  |
@@ -80,8 +80,8 @@ mapping (a role, a category).
 | Risk | `treatment` | block | optional |  | Planned treatment actions. |  |
 | Risk | `treatment.actions` | list of block | when the response is mitigate | 0 to 100 items | The planned treatment actions. |  |
 | Risk | `treatment.actions[].description` | text | always | 1 to 4,000 characters | What the action does. | proposal: type |
-| Risk | `treatment.actions[].owner` | role | optional | up to 64 characters | The role that owns the action. | proposal: type |
-| Risk | `treatment.actions[].milestones` | list of block | optional | 0 to 100 items | Dated steps toward the action. |  |
+| Risk | `treatment.actions[].owner` | role | when the response is mitigate | up to 64 characters | The role that owns the action. | proposal: type |
+| Risk | `treatment.actions[].milestones` | list of block | when the response is mitigate | 0 to 100 items | Dated steps toward the action. |  |
 | Risk | `treatment.actions[].milestones[].description` | text | always | 1 to 4,000 characters | What is done by this milestone. |  |
 | Risk | `treatment.actions[].milestones[].due_on` | date | always | YYYY-MM-DD | The date it is due. |  |
 | Risk | `treatment.actions[].milestones[].completed_on` | date | optional | YYYY-MM-DD | The date it was completed. |  |
@@ -112,7 +112,7 @@ mapping (a role, a category).
 | Risk | `aiia.url` | https link | optional | up to 2,048 characters | Link to the AI impact assessment. |  |
 | Risk | `lifecycle_stage` | text | optional | 1 to 4,000 characters | The AI system's lifecycle stage. | proposal: type |
 | Risk | `last_reviewed_on` | date | optional | YYYY-MM-DD | The date the risk was last reviewed. | proposal: type, proposal: name |
-| Risk | `superseded_by` | ref | optional | R-0042 | The risk that replaces this one. |  |
+| Risk | `superseded_by` | ref | at superseded | R-0042 | The risk that replaces this one. |  |
 | Risk | `computed` | block | optional |  | Written by brg; a hand-written value is refused. |  |
 | Risk | `computed.tier` | tier | optional | low to critical | Computed risk tier. | proposal: type |
 | Risk | `computed.tier_basis` | text | optional | 1 to 4,000 characters | What the tier was computed from. | proposal: type |
@@ -148,7 +148,7 @@ mapping (a role, a category).
 | Issue | `root_cause.status` | choice | optional | actionable \| step_limit \| follow_up | How far the root-cause search got. |  |
 | Issue | `fix_by` | date | optional | YYYY-MM-DD | The date a fix is due. | proposal: type |
 | Issue | `ticket_url` | https link | optional | up to 2,048 characters | Link to the ticket tracking the fix. | proposal: type |
-| Issue | `superseded_by` | ref | optional | I-0042 | The issue that replaces this one. |  |
+| Issue | `superseded_by` | ref | at superseded | I-0042 | The issue that replaces this one. |  |
 | Finding | `id` | id | always | F-0042 | The record ID, F- plus a zero-padded number. |  |
 | Finding | `status` | choice | always | open \| closed \| superseded | Open until closed or superseded. |  |
 | Finding | `title` | title | always | 1 to 200 characters | A short name for the finding. |  |
@@ -165,7 +165,7 @@ mapping (a role, a category).
 | Finding | `root_cause.status` | choice | optional | actionable \| step_limit \| follow_up | How far the root-cause search got. |  |
 | Finding | `fix_by` | date | optional | YYYY-MM-DD | The date a fix is due. | proposal: type |
 | Finding | `ticket_url` | https link | optional | up to 2,048 characters | Link to the ticket tracking the fix. | proposal: type |
-| Finding | `superseded_by` | ref | optional | F-0042 | The finding that replaces this one. |  |
+| Finding | `superseded_by` | ref | at superseded | F-0042 | The finding that replaces this one. |  |
 | Control | `id` | id | always | C-0042 | The record ID, C- plus a zero-padded number. |  |
 | Control | `status` | choice | always | planned \| active \| closed \| superseded | Planned, then active, then closed or superseded. |  |
 | Control | `title` | title | always | 1 to 200 characters | A short name for the control. |  |
@@ -174,7 +174,7 @@ mapping (a role, a category).
 | Control | `created` | date | always | YYYY-MM-DD | The date the record was created. |  |
 | Control | `risks` | list of ref | optional | 1 to 100 items; each R-0042 | Risks this control reduces; at least one when present. |  |
 | Control | `csf_refs` | list of CSF 2.0 category ID | optional | 0 to 100 items; each GV.RM | NIST CSF 2.0 categories. |  |
-| Control | `superseded_by` | ref | optional | C-0042 | The control that replaces this one. |  |
+| Control | `superseded_by` | ref | at superseded | C-0042 | The control that replaces this one. |  |
 | Acceptance | `id` | id | always | A-0042 | The record ID, A- plus a zero-padded number. |  |
 | Acceptance | `status` | choice | always | active \| closed \| superseded | Active until closed or superseded. |  |
 | Acceptance | `risk` | ref | always | R-0042 | The one risk this acceptance covers. |  |
@@ -184,7 +184,7 @@ mapping (a role, a category).
 | Acceptance | `created` | date | always | YYYY-MM-DD | The date the record was created. |  |
 | Acceptance | `deviation_type` | choice | optional | risk_adjustment \| operational_requirement \| false_positive | The kind of deviation, for POA&M export. |  |
 | Acceptance | `supersedes` | ref | optional | A-0042 | The acceptance this one replaces. |  |
-| Acceptance | `superseded_by` | ref | optional | A-0042 | The acceptance that replaces this one. |  |
+| Acceptance | `superseded_by` | ref | at superseded | A-0042 | The acceptance that replaces this one. |  |
 
 ## Config files
 

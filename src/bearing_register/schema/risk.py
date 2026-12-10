@@ -128,18 +128,31 @@ class AssessmentPoint(RecordModel):
     fair: Fair | None = optional("Loss-model inputs at this position.", proposal_type=True)
 
 
+class TargetResidual(AssessmentPoint):
+    """The assessed position a planned treatment aims for: its levels are what the gate asks for."""
+
+    likelihood: LevelField | None = optional(
+        "Likelihood level at this position.", gate="when a treatment is planned"
+    )
+    impact: LevelField | None = optional(
+        "Impact level at this position.", gate="when a treatment is planned"
+    )
+
+
 class Assessment(RecordModel):
     """The current residual lives on the risk itself (`likelihood`, `impact`, `fair`)."""
 
     inherent: AssessmentPoint | None = optional("The risk with no controls in place.")
-    target_residual: AssessmentPoint | None = optional(
+    target_residual: TargetResidual | None = optional(
         "The level a planned treatment aims for.", gate="when a treatment is planned"
     )
 
 
 class Response(RecordModel):
-    kind: ResponseKindField | None = optional("How the organisation responds to the risk.")
-    rationale: Text | None = optional("Why this response was chosen.")
+    kind: ResponseKindField | None = optional(
+        "How the organisation responds to the risk.", gate="at active"
+    )
+    rationale: Text | None = optional("Why this response was chosen.", gate="at active")
     contingency: Text | None = optional(
         "What happens if the risk occurs.", gate="when the response calls for it"
     )
@@ -164,8 +177,12 @@ class Milestone(RecordModel):
 
 class TreatmentAction(RecordModel):
     description: Text = required("What the action does.", proposal_type=True)
-    owner: Role | None = optional("The role that owns the action.", proposal_type=True)
-    milestones: Items[Milestone] | None = optional("Dated steps toward the action.")
+    owner: Role | None = optional(
+        "The role that owns the action.", gate="when the response is mitigate", proposal_type=True
+    )
+    milestones: Items[Milestone] | None = optional(
+        "Dated steps toward the action.", gate="when the response is mitigate"
+    )
 
 
 class Treatment(RecordModel):
@@ -290,7 +307,9 @@ class Risk(RecordModel):
     last_reviewed_on: IsoDate | None = optional(
         "The date the risk was last reviewed.", proposal_type=True, proposal_name=True
     )
-    superseded_by: RiskRef | None = optional("The risk that replaces this one.")
+    superseded_by: RiskRef | None = optional(
+        "The risk that replaces this one.", gate="at superseded"
+    )
     computed: ComputedBlock | None = optional("Written by brg; a hand-written value is refused.")
 
     @field_validator("computed", mode="before")

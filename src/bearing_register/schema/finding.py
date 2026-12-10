@@ -66,4 +66,6 @@ class Finding(RecordModel):
     ticket_url: HttpsUrl | None = optional(
         "Link to the ticket tracking the fix.", proposal_type=True
     )
-    superseded_by: FindingRef | None = optional("The finding that replaces this one.")
+    superseded_by: FindingRef | None = optional(
+        "The finding that replaces this one.", gate="at superseded"
+    )

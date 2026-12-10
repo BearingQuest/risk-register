@@ -54,4 +54,6 @@ class Acceptance(RecordModel):
 
     deviation_type: DeviationTypeField | None = optional("The kind of deviation, for POA&M export.")
     supersedes: AcceptanceRef | None = optional("The acceptance this one replaces.")
-    superseded_by: AcceptanceRef | None = optional("The acceptance that replaces this one.")
+    superseded_by: AcceptanceRef | None = optional(
+        "The acceptance that replaces this one.", gate="at superseded"
+    )

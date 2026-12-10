@@ -75,4 +75,6 @@ class Issue(RecordModel):
     ticket_url: HttpsUrl | None = optional(
         "Link to the ticket tracking the fix.", proposal_type=True
     )
-    superseded_by: IssueRef | None = optional("The issue that replaces this one.")
+    superseded_by: IssueRef | None = optional(
+        "The issue that replaces this one.", gate="at superseded"
+    )
