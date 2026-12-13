@@ -91,6 +91,8 @@ def test_every_link_field_of_the_full_fixture_is_checked(tmp_path: Path) -> None
         ("https://2130706433/x", "BRG-E401"),
         ("https://0x7f000001/x", "BRG-E401"),
         ("https://bit.ly/x", "BRG-E402"),
+        ("https://aka.ms/x", "BRG-E402"),
+        ("https://1drv.ms/x", "BRG-E402"),
         ("https://user:pw@example.org/x", "BRG-E403"),
         ("https://Example.org/x", "BRG-E404"),
         ("https://example.org./x", "BRG-E404"),
