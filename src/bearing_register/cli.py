@@ -8,6 +8,7 @@ from typing import Annotated, NoReturn
 import typer
 
 from bearing_register import __version__
+from bearing_register.commands import evidence as evidence_command
 from bearing_register.commands import explain as explain_command
 from bearing_register.commands import lint as lint_command
 from bearing_register.config import load_settings
@@ -19,6 +20,9 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
     help="Bearing Register: an open-source, GRC-as-code risk register.",
 )
+
+evidence_app = typer.Typer(help="Work with evidence files.", no_args_is_help=True)
+app.add_typer(evidence_app, name="evidence")
 
 USAGE_ERROR = 2
 
@@ -88,3 +92,18 @@ def explain(
 ) -> None:
     """Show a lint rule, why it exists and a passing and a failing example."""
     _run("explain", lambda: explain_command.run(code, list_rules))
+
+
+@evidence_app.command("hash")
+def evidence_hash(
+    file: Annotated[Path, typer.Argument(help="The evidence file to hash.")],
+) -> None:
+    """Print a file's SHA-256 in lowercase hex, and nothing else. The file isn't stored.
+
+    A symlink you name is followed.
+
+    The hash proves only that a file matches the one hashed.
+
+    Record in the evidence entry who collected the file and where the hashed copy is kept.
+    """
+    _run("evidence hash", lambda: evidence_command.run(file))

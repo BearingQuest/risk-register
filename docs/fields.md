@@ -89,14 +89,14 @@ mapping (a role, a category).
 | Risk | `related` | list of ref | optional | 0 to 100 items; each R-0042 | Related risks. | proposal: type |
 | Risk | `triggers` | list of text | optional | 0 to 100 items; each 1 to 4,000 characters | Events that should prompt a review. | proposal: type |
 | Risk | `evidence` | list of block | optional | 0 to 100 items | Evidence for the assessment. |  |
-| Risk | `evidence[].url` | https link | always | up to 2,048 characters | Where the evidence lives. |  |
+| Risk | `evidence[].url` | link | always | up to 2,048 characters, no spaces | Where the evidence lives. |  |
 | Risk | `evidence[].collected_on` | date | always | YYYY-MM-DD | The date it was collected. |  |
 | Risk | `evidence[].collected_by` | role | optional | up to 64 characters | The role that collected it, never a person's name (R71). | proposal: type |
 | Risk | `evidence[].description` | text | optional | 1 to 4,000 characters | What the evidence shows. |  |
 | Risk | `evidence[].sha256` | sha256 | optional | 64 lowercase hex | SHA-256 of the evidence file, in lowercase hex. |  |
 | Risk | `precedents` | list of text | optional | 0 to 100 items; each 1 to 4,000 characters | Earlier events like this one. | proposal: type |
-| Risk | `dpia` | https link | optional | up to 2,048 characters | Link to the data protection impact assessment. | proposal: type |
-| Risk | `soa` | https link | optional | up to 2,048 characters | Link to the statement of applicability. | proposal: type |
+| Risk | `dpia` | link | optional | up to 2,048 characters, no spaces | Link to the data protection impact assessment. | proposal: type |
+| Risk | `soa` | link | optional | up to 2,048 characters, no spaces | Link to the statement of applicability. | proposal: type |
 | Risk | `affected_assets` | list of title | optional | 0 to 100 items; each 1 to 200 characters | Assets the risk touches. | proposal: type |
 | Risk | `vendor_dependency` | bool | optional | true or false | True if the risk depends on a vendor. |  |
 | Risk | `non_financial_impact` | block | optional |  | Impact on individuals, groups, society or the environment. |  |
@@ -109,7 +109,7 @@ mapping (a role, a category).
 | Risk | `ai_system` | title | optional | 1 to 200 characters | The AI system involved. | proposal: type |
 | Risk | `aiia` | block | optional |  | The AI impact assessment. |  |
 | Risk | `aiia.status` | text | optional | 1 to 4,000 characters | Status of the AI impact assessment. | proposal: type |
-| Risk | `aiia.url` | https link | optional | up to 2,048 characters | Link to the AI impact assessment. |  |
+| Risk | `aiia.url` | link | optional | up to 2,048 characters, no spaces | Link to the AI impact assessment. |  |
 | Risk | `lifecycle_stage` | text | optional | 1 to 4,000 characters | The AI system's lifecycle stage. | proposal: type |
 | Risk | `last_reviewed_on` | date | optional | YYYY-MM-DD | The date the risk was last reviewed. | proposal: type, proposal: name |
 | Risk | `superseded_by` | ref | at superseded | R-0042 | The risk that replaces this one. |  |
@@ -147,7 +147,7 @@ mapping (a role, a category).
 | Issue | `root_cause.causes` | list of text | optional | 0 to 100 items; each 1 to 4,000 characters | The causes found. | proposal: type |
 | Issue | `root_cause.status` | choice | optional | actionable \| step_limit \| follow_up | How far the root-cause search got. |  |
 | Issue | `fix_by` | date | optional | YYYY-MM-DD | The date a fix is due. | proposal: type |
-| Issue | `ticket_url` | https link | optional | up to 2,048 characters | Link to the ticket tracking the fix. | proposal: type |
+| Issue | `ticket_url` | link | optional | up to 2,048 characters, no spaces | Link to the ticket tracking the fix. | proposal: type |
 | Issue | `superseded_by` | ref | at superseded | I-0042 | The issue that replaces this one. |  |
 | Finding | `id` | id | always | F-0042 | The record ID, F- plus a zero-padded number. |  |
 | Finding | `status` | choice | always | open \| closed \| superseded | Open until closed or superseded. |  |
@@ -164,7 +164,7 @@ mapping (a role, a category).
 | Finding | `root_cause.causes` | list of text | optional | 0 to 100 items; each 1 to 4,000 characters | The causes found. | proposal: type |
 | Finding | `root_cause.status` | choice | optional | actionable \| step_limit \| follow_up | How far the root-cause search got. |  |
 | Finding | `fix_by` | date | optional | YYYY-MM-DD | The date a fix is due. | proposal: type |
-| Finding | `ticket_url` | https link | optional | up to 2,048 characters | Link to the ticket tracking the fix. | proposal: type |
+| Finding | `ticket_url` | link | optional | up to 2,048 characters, no spaces | Link to the ticket tracking the fix. | proposal: type |
 | Finding | `superseded_by` | ref | at superseded | F-0042 | The finding that replaces this one. |  |
 | Control | `id` | id | always | C-0042 | The record ID, C- plus a zero-padded number. |  |
 | Control | `status` | choice | always | planned \| active \| closed \| superseded | Planned, then active, then closed or superseded. |  |

@@ -44,5 +44,12 @@ class RegisterFsError(BearingRegisterError):
         self.code = code
 
 
+class EvidenceFileError(BearingRegisterError):
+    """A file named for `brg evidence hash` was refused or can't be read.
+
+    The message is a fixed sentence about the problem: it never holds the path or any content.
+    """
+
+
 class RecordExistsError(RegisterFsError):
     """A record with this ID already exists."""

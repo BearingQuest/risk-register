@@ -16,7 +16,6 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any
-from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, InstanceOf
 from pydantic_core import PydanticCustomError
@@ -310,26 +309,24 @@ def parse_sha256(value: object) -> str:
 Sha256 = Annotated[str, BeforeValidator(parse_sha256), TypeInfo("sha256", "64 lowercase hex")]
 
 
-def parse_https_url(value: object) -> str:
-    """A shape check only: https, a host, no credentials. Link rules E400-E404 come later."""
+def parse_link(value: object) -> str:
+    """A shape check only: one to 2,048 characters, no whitespace or control character.
+
+    Whether it is https, whether the host is sound and whether it is allowed are the link
+    rules' job (BRG-E400 and later), so each gets its own code and Fix line.
+    """
     text = require_text(value)
-    bad = PydanticCustomError("bad_url", "write a full https:// link")
-    if len(text) > MAX_URL or not text.startswith("https://"):
-        raise bad
-    if any(char.isspace() or unicodedata.category(char) == "Cc" for char in text):
-        raise bad
-    try:
-        parts = urlsplit(text)
-        host = parts.hostname
-    except ValueError:
-        raise bad from None
-    if parts.scheme != "https" or not host or "@" in parts.netloc:
-        raise bad
+    if (
+        not text
+        or len(text) > MAX_URL
+        or any(char.isspace() or unicodedata.category(char) == "Cc" for char in text)
+    ):
+        raise PydanticCustomError("bad_url", "write the link as one piece of text without spaces")
     return text
 
 
-HttpsUrl = Annotated[
-    str, BeforeValidator(parse_https_url), TypeInfo("https link", f"up to {MAX_URL:,} characters")
+LinkText = Annotated[
+    str, BeforeValidator(parse_link), TypeInfo("link", f"up to {MAX_URL:,} characters, no spaces")
 ]
 
 
