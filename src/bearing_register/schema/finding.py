@@ -10,8 +10,8 @@ from typing import Annotated
 from bearing_register.schema.common import (
     FindingId,
     FindingRef,
-    HttpsUrl,
     IsoDate,
+    LinkText,
     NonEmptyItems,
     RecordModel,
     RiskRef,
@@ -63,7 +63,7 @@ class Finding(RecordModel):
     )
     root_cause: RootCause | None = optional("The root cause and how far the search got.")
     fix_by: IsoDate | None = optional("The date a fix is due.", proposal_type=True)
-    ticket_url: HttpsUrl | None = optional(
+    ticket_url: LinkText | None = optional(
         "Link to the ticket tracking the fix.", proposal_type=True
     )
     superseded_by: FindingRef | None = optional(

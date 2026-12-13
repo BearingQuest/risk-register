@@ -462,7 +462,7 @@ def test_no_problem_repeats_a_value_or_an_unknown_key_from_the_file(tmp_path: Pa
         + f"{CANARY}: {CANARY}\n"
         + f"related: [{CANARY}]\n"
         + f"tags: [{CANARY}]\n"
-        + f"dpia: {CANARY}\n"
+        + f"dpia: {CANARY} {CANARY}\n"  # a link with a space in it
         + f"fair:\n  magnitude_usd:\n    maximum: {CANARY}\n"
     )
     put(tmp_path, RISK, "R-0001-x.yaml", text)

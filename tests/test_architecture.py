@@ -83,35 +83,69 @@ FORBIDDEN_IO_CALLS = frozenset(
 )
 
 
-def forbidden_io_calls(source: str) -> list[str]:
-    """Names of file I/O calls in `source`, such as open(), os.open() or path.read_text()."""
-    found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-        if name in FORBIDDEN_IO_CALLS:
-            found.append(name)
+# The one function outside registerfs.py that opens a file: `brg evidence hash` reads a file the
+# user names, which is not a register file and may be a symlink. (module, function) -> the call
+# names allowed in that function and nowhere else in the module.
+EVIDENCE_READER = SRC / "commands" / "evidence.py"
+SINGLE_FUNCTION_IO: dict[Path, dict[str, frozenset[str]]] = {
+    EVIDENCE_READER: {"sha256_hex": frozenset({"open"})}
+}
+
+
+def io_sites(source: str) -> list[tuple[str, str | None]]:
+    """File I/O calls in `source` as (call name, innermost enclosing function or None)."""
+    found: list[tuple[str, str | None]] = []
+
+    def visit(node: ast.AST, function: str | None) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            if name in FORBIDDEN_IO_CALLS:
+                found.append((name, function))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), None)
     return found
 
 
-def unexempted_io_calls(source: str, *, is_data_reader: bool) -> list[str]:
-    """File I/O calls in `source`, minus the data reader's `read_bytes` if it is that module."""
-    calls = forbidden_io_calls(source)
+def forbidden_io_calls(source: str) -> list[str]:
+    """Names of file I/O calls in `source`, such as open(), os.open() or path.read_text()."""
+    return [name for name, _ in io_sites(source)]
+
+
+def unexempted_io_calls(
+    source: str,
+    *,
+    is_data_reader: bool,
+    allowed_in: dict[str, frozenset[str]] | None = None,
+) -> list[str]:
+    """File I/O calls in `source`, minus the data reader's `read_bytes` if it is that module and
+    the calls `allowed_in` names for the function they are in (and for no other)."""
+    allowed_in = allowed_in or {}
+    calls = [
+        name
+        for name, function in io_sites(source)
+        if function is None or name not in allowed_in.get(function, frozenset())
+    ]
     if is_data_reader:
         calls = [call for call in calls if call not in DATA_READER_ALLOWED_CALLS]
     return calls
 
 
 def io_offenders() -> dict[str, list[str]]:
-    """File I/O calls outside registerfs.py, apart from the data reader's `read_bytes`."""
+    """File I/O calls outside registerfs.py, apart from the data reader's `read_bytes` and the
+    evidence reader's one `open`."""
     offenders: dict[str, list[str]] = {}
     for path in SRC.rglob("*.py"):
         if path == REGISTERFS:
             continue
         calls = unexempted_io_calls(
-            path.read_text(encoding="utf-8"), is_data_reader=path == DATA_READER
+            path.read_text(encoding="utf-8"),
+            is_data_reader=path == DATA_READER,
+            allowed_in=SINGLE_FUNCTION_IO.get(path),
         )
         if calls:
             offenders[path.relative_to(SRC).as_posix()] = calls
@@ -129,7 +163,9 @@ def test_the_data_reader_is_the_only_other_module_that_reads_a_file() -> None:
     for path in SRC.rglob("*.py"):
         if path in (REGISTERFS, DATA_READER):
             continue
-        assert not forbidden_io_calls(path.read_text(encoding="utf-8")), path.name
+        source = path.read_text(encoding="utf-8")
+        exempt = SINGLE_FUNCTION_IO.get(path)
+        assert not unexempted_io_calls(source, is_data_reader=False, allowed_in=exempt), path.name
     assert "read_bytes" in forbidden_io_calls(DATA_READER.read_text(encoding="utf-8"))
     assert any(module.startswith("importlib") for module in imported_modules(DATA_READER))
 
@@ -159,6 +195,37 @@ def test_read_bytes_is_allowed_in_the_data_reader_and_nowhere_else() -> None:
     source = "files('p').joinpath('n').read_bytes()"
     assert unexempted_io_calls(source, is_data_reader=True) == []
     assert unexempted_io_calls(source, is_data_reader=False) == ["read_bytes"]
+
+
+def test_the_evidence_reader_may_open_a_file_in_exactly_one_function() -> None:
+    assert {EVIDENCE_READER: {"sha256_hex": frozenset({"open"})}} == SINGLE_FUNCTION_IO
+    sites = io_sites(EVIDENCE_READER.read_text(encoding="utf-8"))
+    assert sites == [("open", "sha256_hex")], "the exemption is stale or the reader grew"
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        ("def sha256_hex(p):\n    os.open(p, 0)", []),
+        ("def other(p):\n    os.open(p, 0)", ["open"]),
+        ("os.open('x', 0)", ["open"]),
+        ("def sha256_hex(p):\n    p.read_bytes()", ["read_bytes"]),
+        ("def sha256_hex(p):\n    open(p)\n    p.write_text('x')", ["write_text"]),
+        ("def sha256_hex(p):\n    def inner():\n        os.open(p, 0)", ["open"]),
+        ("class K:\n    def other(self):\n        os.open('x', 0)", ["open"]),
+    ],
+)
+def test_the_exemption_covers_open_in_that_function_and_nothing_else(
+    source: str, flagged: list[str]
+) -> None:
+    allowed = SINGLE_FUNCTION_IO[EVIDENCE_READER]
+    assert unexempted_io_calls(source, is_data_reader=False, allowed_in=allowed) == flagged
+
+
+def test_the_exemption_does_not_reach_another_module() -> None:
+    source = "def sha256_hex(p):\n    os.open(p, 0)"
+    assert unexempted_io_calls(source, is_data_reader=False) == ["open"]
+    assert unexempted_io_calls(source, is_data_reader=True) == ["open"]
 
 
 def test_registerfs_itself_does_the_file_io() -> None:

@@ -1,0 +1,3 @@
+warning BRG-W406 risks/R-0001-stolen-password.yaml:12: The host of the link at `evidence[0].url` mixes letters from more than one script.
+  Fix: Check the host is the one you mean, and link to a host written in one script.
+0 errors, 1 warning in 1 record checked

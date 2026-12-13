@@ -18,12 +18,12 @@ from bearing_register.schema.common import (
     CsfId,
     DecimalText,
     FindingRef,
-    HttpsUrl,
     IsoDate,
     IssueRef,
     Items,
     Level,
     LevelField,
+    LinkText,
     PlainStr,
     RecordIdField,
     RecordModel,
@@ -260,27 +260,33 @@ def test_sha256_is_64_lowercase_hex() -> None:
         assert error_type(Sha256, bad) == "bad_sha256"
 
 
-def test_https_url_checks_the_shape_only() -> None:
-    assert check(HttpsUrl, "https://example.org/a?b=1#c") == "https://example.org/a?b=1#c"
-    bad = [
+def test_a_link_is_bounded_text_without_spaces_and_the_link_rules_judge_the_rest() -> None:
+    good = [
+        "https://example.org/a?b=1#c",
+        # what the link rules (E400-E404) judge: the schema lets each of these through
         "http://example.org",
-        "HTTPS://example.org",
         "javascript:alert(1)",
-        "https://",
-        "https:///path",
+        "data:text/html,hello",
+        "file:///etc/passwd",
         "https://user:pass@example.org",
-        "https://user@example.org",
+        "https://127.0.0.1/",
+        "HTTPS://EXAMPLE.ORG",
+        "example.org/x",
+        "https://[::1",
+    ]
+    for text in good:
+        assert check(LinkText, text) == text
+    bad = [
         "https://exa mple.org",
         "https://example.org/\n",
+        "https://example.org/\t",
         "https://example.org/\x00",
-        "https://[::1",
-        "ftp://example.org",
         "",
         "https://example.org/" + "a" * 2048,
     ]
     for text in bad:
-        assert error_type(HttpsUrl, text) == "bad_url", text
-    assert len(check(HttpsUrl, "https://e.org/" + "a" * (2048 - 14))) == 2048
+        assert error_type(LinkText, text) == "bad_url", text
+    assert len(check(LinkText, "https://e.org/" + "a" * (2048 - 14))) == 2048
 
 
 def test_role_is_a_slug_up_to_64_characters() -> None:
@@ -311,7 +317,7 @@ def test_every_type_carries_info_for_the_field_reference() -> None:
         IsoDate,
         DecimalText,
         Sha256,
-        HttpsUrl,
+        LinkText,
         Role,
         CsfId,
         Tag,
