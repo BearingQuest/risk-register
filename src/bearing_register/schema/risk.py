@@ -17,10 +17,10 @@ from bearing_register.schema.common import (
     Bool,
     CsfId,
     DecimalText,
-    HttpsUrl,
     IsoDate,
     Items,
     LevelField,
+    LinkText,
     RecordModel,
     RiskId,
     RiskRef,
@@ -192,7 +192,7 @@ class Treatment(RecordModel):
 
 
 class Evidence(RecordModel):
-    url: HttpsUrl = required("Where the evidence lives.")
+    url: LinkText = required("Where the evidence lives.")
     collected_on: IsoDate = required("The date it was collected.")
     collected_by: Role | None = optional(
         "The role that collected it, never a person's name (R71).", proposal_type=True
@@ -215,7 +215,7 @@ class NonFinancialImpact(RecordModel):
 
 class AiImpactAssessment(RecordModel):
     status: Text | None = optional("Status of the AI impact assessment.", proposal_type=True)
-    url: HttpsUrl | None = optional("Link to the AI impact assessment.")
+    url: LinkText | None = optional("Link to the AI impact assessment.")
 
 
 class LossFigures(RecordModel):
@@ -290,10 +290,10 @@ class Risk(RecordModel):
     )
     evidence: Items[Evidence] | None = optional("Evidence for the assessment.")
     precedents: Items[Text] | None = optional("Earlier events like this one.", proposal_type=True)
-    dpia: HttpsUrl | None = optional(
+    dpia: LinkText | None = optional(
         "Link to the data protection impact assessment.", proposal_type=True
     )
-    soa: HttpsUrl | None = optional("Link to the statement of applicability.", proposal_type=True)
+    soa: LinkText | None = optional("Link to the statement of applicability.", proposal_type=True)
     affected_assets: Items[Title] | None = optional("Assets the risk touches.", proposal_type=True)
     vendor_dependency: Bool | None = optional("True if the risk depends on a vendor.")
     non_financial_impact: NonFinancialImpact | None = optional(

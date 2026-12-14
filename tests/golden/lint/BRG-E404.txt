@@ -1,0 +1,3 @@
+error BRG-E404 risks/R-0001-stolen-password.yaml:12: The host of the link at `evidence[0].url` can't be read or isn't written in its canonical form.
+  Fix: Write the host in lowercase, as plain text, with no trailing dot.
+1 error, 0 warnings in 1 record checked

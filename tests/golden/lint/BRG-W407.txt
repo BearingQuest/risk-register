@@ -1,0 +1,3 @@
+warning BRG-W407 risks/R-0001-stolen-password.yaml:12: The host of the link at `evidence[0].url` is an internationalized name, which shows as punycode.
+  Fix: Check the host is the one you mean; use an ASCII host where one exists.
+0 errors, 1 warning in 1 record checked
