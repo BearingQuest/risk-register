@@ -1,23 +1,12 @@
 """The lint message format (R35), the totals line (R39) and the exit status (R36)."""
 
-from dataclasses import replace
-
 import pytest
 
-from bearing_register.lint import registry
 from bearing_register.lint.registry import RULES
 from bearing_register.lint.report import Finding, LintResult, render, render_finding, totals
 from bearing_register.lint.runner import exit_status
 
-WARNING = "BRG-W999"
-
-
-@pytest.fixture
-def warning_rule(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PR 5 ships no warning rule; this one lets the warning paths be tested."""
-    shipped = RULES["BRG-E100"]
-    made = replace(shipped, code=WARNING, severity="warning", why="Careful at {field}.")
-    monkeypatch.setitem(registry.RULES, WARNING, made)
+WARNING = "BRG-W407"
 
 
 def test_a_message_is_severity_code_place_sentence_then_a_fix_line() -> None:
@@ -115,11 +104,11 @@ def test_the_report_is_the_messages_in_order_then_the_totals_as_the_last_line() 
     assert lines[-1] == "2 errors, 0 warnings in 3 records checked"
 
 
-def test_an_error_gives_exit_1(warning_rule: None) -> None:
+def test_an_error_gives_exit_1() -> None:
     assert exit_status(LintResult.of((Finding("BRG-E100", "risks/x.yaml", 1),), 1)) == 1
 
 
-def test_a_warning_alone_gives_exit_0(warning_rule: None) -> None:
+def test_a_warning_alone_gives_exit_0() -> None:
     result = LintResult.of((Finding(WARNING, "risks/x.yaml", 1),), 1)
     assert (result.errors, result.warnings) == (0, 1)
     assert exit_status(result) == 0
@@ -127,7 +116,7 @@ def test_a_warning_alone_gives_exit_0(warning_rule: None) -> None:
     assert totals(result) == "0 errors, 1 warning in 1 record checked"
 
 
-def test_a_warning_beside_an_error_still_fails(warning_rule: None) -> None:
+def test_a_warning_beside_an_error_still_fails() -> None:
     result = LintResult.of((Finding(WARNING, "a"), Finding("BRG-E100", "b")), 2)
     assert exit_status(result) == 1
 
