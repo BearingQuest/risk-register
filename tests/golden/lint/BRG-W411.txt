@@ -1,0 +1,3 @@
+warning BRG-W411 risks/R-0001-stolen-password.yaml:4: The text at `title` reads like an instruction to an AI tool.
+  Fix: Reword the text so it describes the risk and gives no instruction.
+0 errors, 1 warning in 1 record checked

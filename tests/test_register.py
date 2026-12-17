@@ -524,3 +524,42 @@ def test_checked_counts_every_record_file_scanned_loaded_or_not_and_no_config_fi
     put(tmp_path, RISK, "notes.md", "x")
     loaded = load_register(tmp_path)
     assert (len(loaded.records), loaded.checked) == (1, 3)
+
+
+# -- the trees and names the text rules read (E410) ----------------------------------------------
+
+
+def test_every_file_whose_yaml_parsed_keeps_its_tree_loaded_or_not(tmp_path: Path) -> None:
+    put(tmp_path, RISK, "R-0001-good.yaml", GOOD_RISK)
+    put(tmp_path, RISK, "R-0002-extra.yaml", GOOD_RISK.replace("R-0001", "R-0002") + "extra: 1\n")
+    put(tmp_path, RISK, "R-0003-notyaml.yaml", "a: [b\n")
+    (tmp_path / "bearing.yaml").write_text("mode: live\n", encoding="utf-8")
+    (tmp_path / "roles.yaml").write_text("roles: 3\n", encoding="utf-8")
+    (tmp_path / "appetite.yaml").write_text("default: [\n", encoding="utf-8")
+    result = load_register(tmp_path)
+    assert {(parsed.path, parsed.loaded) for parsed in result.trees} == {
+        ("bearing.yaml", True),
+        ("roles.yaml", False),
+        ("risks/R-0001-good.yaml", True),
+        ("risks/R-0002-extra.yaml", False),
+    }
+    assert all(isinstance(parsed.tree, Mapping) for parsed in result.trees)
+
+
+def test_every_scanned_file_name_is_kept_even_a_malformed_one(tmp_path: Path) -> None:
+    put(tmp_path, RISK, "R-0001-good.yaml", GOOD_RISK)
+    put(tmp_path, RISK, "Not A Record.yaml", GOOD_RISK)
+    put(tmp_path, RISK, "stray.txt", "x")
+    result = load_register(tmp_path)
+    assert sorted(result.names) == [
+        "risks/Not A Record.yaml",
+        "risks/R-0001-good.yaml",
+        "risks/stray.txt",
+    ]
+    assert result.checked == 3
+
+
+def test_a_register_with_nothing_in_it_has_no_trees_and_no_names(tmp_path: Path) -> None:
+    result = load_register(tmp_path)
+    assert result.trees == ()
+    assert result.names == ()

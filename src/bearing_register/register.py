@@ -18,7 +18,7 @@ blame.
 """
 
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,12 @@ MODELS: dict[RecordType, type[AnyRecord]] = {
     RecordType.FINDING: Finding,
     RecordType.CONTROL: Control,
     RecordType.ACCEPTANCE: Acceptance,
+}
+
+# The config mappings whose keys the file's author chooses; a field path shows them as `<key>`.
+CONFIG_KEYED: dict[str, frozenset[str]] = {
+    "roles.yaml": frozenset({"roles"}),
+    "appetite.yaml": frozenset({"categories"}),
 }
 
 EXTRA_FIELD = "BRG-E102"
@@ -157,6 +163,19 @@ class LoadedRecord:
 
 
 @dataclass(frozen=True)
+class ParsedFile:
+    """A file whose YAML parsed, with its node tree. `loaded` is true when its model accepted it.
+
+    A file that parsed but failed its model keeps its tree so the text rules (E410) can still
+    read every value and key in it; its keys are then whatever the author typed.
+    """
+
+    path: str
+    tree: Mapping = field(repr=False)  # holds the file's values, so a repr never shows them
+    loaded: bool
+
+
+@dataclass(frozen=True)
 class RegisterLoad:
     """Records, config and problems, in a stable order.
 
@@ -165,6 +184,8 @@ class RegisterLoad:
     `checked` counts the record files scanned, loaded or not; config files are not records.
     `file_ids` holds the ID in the file name of every scanned record file whose name parses,
     loaded or not: the record is there even when its file is broken.
+    `trees` holds every file whose YAML parsed, record or config, loaded or not; `names` holds
+    the path of every record file scanned, whatever its name.
     """
 
     records: tuple[LoadedRecord, ...]
@@ -174,6 +195,8 @@ class RegisterLoad:
     appetite: AppetiteConfig | None = None
     checked: int = 0
     file_ids: frozenset[RecordId] = frozenset()
+    trees: tuple[ParsedFile, ...] = ()
+    names: tuple[str, ...] = ()
 
 
 _FOLDER_ORDER = {record_type.folder: index for index, record_type in enumerate(RecordType)}
@@ -195,13 +218,19 @@ def load_register(root: Path) -> RegisterLoad:
     records: list[LoadedRecord] = []
     problems: list[Problem] = []
     file_ids: set[RecordId] = set()
+    trees: list[ParsedFile] = []
+    names: list[str] = []
     checked = 0
     with open_register(root) as register:
-        bearing, config_problems = _load_config(register, "bearing.yaml", BearingConfig, None)
+        bearing, config_problems = _load_config(
+            register, "bearing.yaml", BearingConfig, None, trees=trees
+        )
         context = {CATEGORY_IDS: adopter_category_ids(bearing)}
-        roles, found_roles = _load_config(register, "roles.yaml", RolesConfig, None, {"roles"})
+        roles, found_roles = _load_config(
+            register, "roles.yaml", RolesConfig, None, CONFIG_KEYED["roles.yaml"], trees
+        )
         appetite, found_appetite = _load_config(
-            register, "appetite.yaml", AppetiteConfig, context, {"categories"}
+            register, "appetite.yaml", AppetiteConfig, context, CONFIG_KEYED["appetite.yaml"], trees
         )
         config_problems += found_roles + found_appetite
         for record_type in RecordType:
@@ -215,6 +244,7 @@ def load_register(root: Path) -> RegisterLoad:
             for entry in entries:
                 checked += 1
                 path = f"{record_type.folder}/{entry.name}"
+                names.append(path)
                 with suppress(InputError):  # a bad name is E103 below; there is no ID to note
                     file_ids.add(parse_id(parse_record_filename(entry.name)[0]))
                 try:
@@ -225,7 +255,7 @@ def load_register(root: Path) -> RegisterLoad:
                 except RegisterFsError as error:
                     problems.append(_file_problem(error.code or UNREADABLE, path, None))
                     continue
-                found = _validate(record_type, path, data, context)
+                found = _validate(record_type, path, data, context, trees)
                 if isinstance(found, LoadedRecord):
                     records.append(found)
                 else:
@@ -241,6 +271,8 @@ def load_register(root: Path) -> RegisterLoad:
         appetite,
         checked,
         frozenset(file_ids),
+        tuple(trees),
+        tuple(names),
     )
 
 
@@ -249,9 +281,12 @@ def _load_config[M: BaseModel](
     name: str,
     model: type[M],
     context: dict[str, Any] | None,
-    keyed: set[str] | None = None,
+    keyed: frozenset[str] | None = None,
+    trees: list[ParsedFile] | None = None,
 ) -> tuple[M | None, list[Problem]]:
-    """One config file: the model, or the problems that stopped it. Absent is `(None, [])`."""
+    """One config file: the model, or the problems that stopped it. Absent is `(None, [])`.
+    A file whose YAML parsed adds its tree to `trees`, loaded or not."""
+    trees = [] if trees is None else trees
     try:
         data = register.read_config(name)
     except RegisterFsError as error:
@@ -263,13 +298,16 @@ def _load_config[M: BaseModel](
     except RecordFileError as error:
         return None, [_file_problem(error.code, name, error.line, str(error))]
     try:
-        return model.model_validate(plain_tree(root), context=context), []
+        loaded = model.model_validate(plain_tree(root), context=context)
     except ValidationError as error:
+        trees.append(ParsedFile(name, root, False))
         found = [
-            _problem(name, root, detail, config=True, keyed=frozenset(keyed or ()))
+            _problem(name, root, detail, config=True, keyed=keyed or frozenset())
             for detail in error.errors(include_url=False)
         ]
         return None, sorted(found, key=lambda problem: (problem.line or 0, problem.code))
+    trees.append(ParsedFile(name, root, True))
+    return loaded, []
 
 
 _FILE_MESSAGES = {
@@ -284,7 +322,11 @@ def _file_problem(code: str, path: str, line: int | None, message: str = "") -> 
 
 
 def _validate(
-    record_type: RecordType, path: str, data: bytes, context: dict[str, Any]
+    record_type: RecordType,
+    path: str,
+    data: bytes,
+    context: dict[str, Any],
+    trees: list[ParsedFile],
 ) -> LoadedRecord | list[Problem]:
     try:
         root = load_mapping(data)
@@ -293,7 +335,9 @@ def _validate(
     try:
         record = MODELS[record_type].model_validate(plain_tree(root), context=context)
     except ValidationError as error:
+        trees.append(ParsedFile(path, root, False))
         return [_problem(path, root, detail) for detail in error.errors(include_url=False)]
+    trees.append(ParsedFile(path, root, True))
     return LoadedRecord(record_type, path, record, root)
 
 

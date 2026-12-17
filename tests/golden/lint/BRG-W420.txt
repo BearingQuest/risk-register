@@ -1,0 +1,3 @@
+warning BRG-W420 risks/R-0001-stolen-password.yaml:4: The text at `title` looks like an email address, a phone number or an ID number.
+  Fix: Remove the personal data, or refer to the person by role.
+0 errors, 1 warning in 1 record checked

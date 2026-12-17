@@ -241,3 +241,292 @@ def test_the_io_check_catches_each_forbidden_call(name: str) -> None:
 
 def test_the_io_check_ignores_other_calls() -> None:
     assert forbidden_io_calls("'a'.replace('b', 'c'); os.path.join('a'); print(opened)") == []
+
+
+# -- never fetching (R67) and one process starter ------------------------------------------------
+# Nothing in src/ makes a network call or starts a process, by an import statement, by
+# importlib.import_module or __import__ with a string, or (for a process) by an os or pty call.
+# Two named exceptions, so a later milestone changes one line here and a reviewer sees it.
+NETWORK_MODULES = (
+    "socket",
+    "ssl",
+    "http",
+    "urllib.request",
+    "urllib3",
+    "ftplib",
+    "smtplib",
+    "poplib",
+    "imaplib",
+    "telnetlib",
+    "xmlrpc",
+    "asyncio",
+    "requests",
+    "httpx",
+    "aiohttp",
+    "websockets",
+)
+PROCESS_MODULES = ("subprocess", "multiprocessing")
+DYNAMIC_IMPORTS = frozenset({"import_module", "__import__"})
+# src-relative path -> the network modules that file may import. Empty today: the Git host API
+# calls of a later milestone go here, one named file each.
+NETWORK_EXCEPTIONS: dict[str, frozenset[str]] = {}
+# The one file that may start a process. PR 10 adds it; until then nothing may.
+PROCESS_STARTER = SRC / "git.py"
+NOT_LITERAL = "<not a string literal>"
+
+
+def is_under(module: str, names: tuple[str, ...]) -> bool:
+    return any(module == name or module.startswith(f"{name}.") for name in names)
+
+
+def referenced_modules(source: str) -> list[str]:
+    """Every module a source imports, by statement or by a dynamic import with a string literal.
+    A dynamic import with anything else gives NOT_LITERAL, which no file may do."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            found.append(module)
+            found += [f"{module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            if name in DYNAMIC_IMPORTS:
+                first = node.args[0] if node.args else None
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    found.append(first.value)
+                else:
+                    found.append(NOT_LITERAL)
+    return found
+
+
+def is_process_call(module: str, name: str) -> bool:
+    if module == "os":
+        return name in {"system", "popen", "posix_spawn", "posix_spawnp"} or name.startswith(
+            ("exec", "spawn")
+        )
+    return module == "pty" and name == "spawn"
+
+
+def process_calls(source: str) -> list[str]:
+    """os.system, os.popen, os.exec*, os.spawn*, os.posix_spawn* and pty.spawn, called through the
+    module or an alias of it, or imported by name from it."""
+    tree = ast.parse(source)
+    aliases: dict[str, str] = {}
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in {"os", "pty"}:
+                    aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module in {"os", "pty"}:
+            found += [
+                f"{node.module}.{alias.name}"
+                for alias in node.names
+                if is_process_call(node.module, alias.name)
+            ]
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in aliases
+            and is_process_call(aliases[node.func.value.id], node.func.attr)
+        ):
+            found.append(f"{aliases[node.func.value.id]}.{node.func.attr}")
+    return found
+
+
+def network_offences(source: str, allowed: frozenset[str] = frozenset()) -> list[str]:
+    return [
+        module
+        for module in referenced_modules(source)
+        if module == NOT_LITERAL
+        or (is_under(module, NETWORK_MODULES) and not is_under(module, tuple(allowed)))
+    ]
+
+
+def process_offences(source: str) -> list[str]:
+    modules = [m for m in referenced_modules(source) if is_under(m, PROCESS_MODULES)]
+    return [*modules, *process_calls(source)]
+
+
+def src_sources() -> dict[str, str]:
+    return {
+        path.relative_to(SRC).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(SRC.rglob("*.py"))
+    }
+
+
+def test_nothing_in_src_imports_a_network_module() -> None:
+    offenders = {
+        name: found
+        for name, source in src_sources().items()
+        if (found := network_offences(source, NETWORK_EXCEPTIONS.get(name, frozenset())))
+    }
+    assert not offenders, f"network access in src/: {offenders}"
+
+
+def test_nothing_in_src_starts_a_process_except_the_named_file() -> None:
+    offenders = {
+        name: found
+        for name, source in src_sources().items()
+        if (SRC / name) != PROCESS_STARTER and (found := process_offences(source))
+    }
+    assert not offenders, f"a process started in src/ outside git.py: {offenders}"
+
+
+def test_the_scan_really_reads_the_package() -> None:
+    sources = src_sources()
+    assert "core/links.py" in sources
+    assert "urllib.parse" in referenced_modules(sources["core/links.py"])
+
+
+def test_the_exceptions_are_named_and_the_network_list_is_empty_today() -> None:
+    assert NETWORK_EXCEPTIONS == {}
+    assert PROCESS_STARTER == SRC / "git.py"
+
+
+def test_every_network_exception_names_a_file_that_still_imports_the_module() -> None:
+    for name, modules in NETWORK_EXCEPTIONS.items():
+        source = (SRC / name).read_text(encoding="utf-8")
+        referenced = referenced_modules(source)
+        for module in modules:
+            assert any(is_under(found, (module,)) for found in referenced), (name, module)
+
+
+def process_starter_is_stale(source: str) -> bool:
+    return "subprocess" not in referenced_modules(source)
+
+
+def test_the_process_starter_exception_fails_if_the_named_file_no_longer_uses_it() -> None:
+    if PROCESS_STARTER.exists():
+        assert not process_starter_is_stale(PROCESS_STARTER.read_text(encoding="utf-8"))
+    assert not process_starter_is_stale("import subprocess\nsubprocess.run(['git'])")
+    assert process_starter_is_stale("import os\nprint(os.getcwd())")
+    assert process_starter_is_stale("")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import socket",
+        "import socket as s",
+        "import ssl",
+        "import http",
+        "import http.client",
+        "from http import client",
+        "from http.client import HTTPSConnection",
+        "import urllib.request",
+        "import urllib.request as r",
+        "from urllib import request",
+        "from urllib.request import urlopen",
+        "import urllib3",
+        "import ftplib",
+        "import smtplib",
+        "import poplib",
+        "import imaplib",
+        "import telnetlib",
+        "import xmlrpc.client",
+        "import asyncio",
+        "from asyncio import streams",
+        "import requests",
+        "import httpx",
+        "import aiohttp",
+        "import websockets",
+        "import importlib\nimportlib.import_module('socket')",
+        "from importlib import import_module\nimport_module('http.client')",
+        "__import__('ssl')",
+        "import importlib\nimportlib.import_module(name)",
+        "__import__(name)",
+        "def f():\n    import socket",
+    ],
+)
+def test_a_network_import_in_any_form_is_refused(source: str) -> None:
+    assert network_offences(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import urllib.parse",
+        "from urllib.parse import urlsplit",
+        "from urllib import parse",
+        "from importlib import resources",
+        "import importlib\nimportlib.import_module('json')",
+        "import json, os, sys",
+        "from http_utils import x",
+        "import sockets_are_fine",
+        "x = 'import socket'",
+        "# import socket",
+    ],
+)
+def test_other_imports_pass_the_network_ban(source: str) -> None:
+    assert network_offences(source) == []
+
+
+def test_a_named_exception_allows_its_module_and_nothing_else() -> None:
+    allowed = frozenset({"http.client"})
+    assert network_offences("import http.client", allowed) == []
+    assert network_offences("from http.client import HTTPSConnection", allowed) == []
+    assert network_offences("import http.server", allowed) == ["http.server"]
+    assert network_offences("import socket", allowed) == ["socket"]
+    assert network_offences("import importlib\nimportlib.import_module(name)", allowed)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import subprocess",
+        "import subprocess as sp",
+        "from subprocess import run",
+        "from subprocess import run as r",
+        "import multiprocessing",
+        "from multiprocessing import Process",
+        "import os\nos.system('x')",
+        "import os\nos.popen('x')",
+        "import os\nos.execv('/bin/sh', [])",
+        "import os\nos.execvp('sh', [])",
+        "import os\nos.spawnl(0, 'sh')",
+        "import os\nos.spawnvpe(0, 'sh', [], {})",
+        "import os\nos.posix_spawn('sh', [], {})",
+        "import os as o\no.system('x')",
+        "from os import system",
+        "from os import popen as p",
+        "from os import execv",
+        "import pty\npty.spawn('sh')",
+        "import pty as p\np.spawn('sh')",
+        "from pty import spawn",
+        "import importlib\nimportlib.import_module('subprocess')",
+        "__import__('subprocess')",
+        "def f():\n    import subprocess",
+    ],
+)
+def test_starting_a_process_in_any_form_is_refused(source: str) -> None:
+    assert process_offences(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.getcwd()",
+        "import os\nos.path.join('a', 'b')",
+        "import os\nos.environ.get('X')",
+        "from os import path",
+        "import pty",
+        "x = 'subprocess.run'",
+        "class C:\n    def system(self): ...\nC().system()",
+        "import shlex\nshlex.split('a b')",
+    ],
+)
+def test_other_calls_pass_the_process_ban(source: str) -> None:
+    assert process_offences(source) == []
+
+
+def test_the_process_exception_is_one_file_and_no_other() -> None:
+    assert PROCESS_STARTER.name == "git.py"
+    assert PROCESS_STARTER.parent == SRC
+    other = SRC / "commands" / "git.py"
+    assert other != PROCESS_STARTER

@@ -38,6 +38,65 @@ def _walk(value: object, loc: Loc = ()) -> Iterator[tuple[Loc, object]]:
         yield loc, value
 
 
+def field_path(loc: Loc) -> str:
+    """A location as `docs/fields.md` writes it: dots between names, `[]` for a list position."""
+    path = ""
+    for part in loc:
+        if isinstance(part, int):
+            path += "[]"
+        else:
+            path += f".{part}" if path else part
+    return path
+
+
+# Every field of the five record types that holds text a person writes, as `docs/fields.md` writes
+# the path. tests/test_lint_text.py checks this against the schema, so a new text field can't be
+# missed. Not listed: `scanner_finding_id` (an ID the scanner chose) and `computed.*` (written by
+# brg, and refused by the `computed` gate if a person writes it).
+FREE_TEXT_FIELDS = frozenset(
+    {
+        "title",
+        "what_could_happen",
+        "objective",
+        "scope",
+        "assumptions",
+        "current_control_baseline",
+        "assessment.inherent.control_baseline",
+        "assessment.target_residual.control_baseline",
+        "response.rationale",
+        "response.contingency",
+        "response.trigger",
+        "response.transfer",
+        "treatment.actions[].description",
+        "treatment.actions[].milestones[].description",
+        "triggers[]",
+        "evidence[].description",
+        "precedents[]",
+        "affected_assets[]",
+        "non_financial_impact.affects",
+        "non_financial_impact.description",
+        "non_financial_impact.reason",
+        "ai_system",
+        "aiia.status",
+        "lifecycle_stage",
+        "what_happened",
+        "no_risk_reason",
+        "root_cause.causes[]",
+        "what_was_found",
+        "what_it_does",
+        "rationale",
+    }
+)
+
+
+def free_texts(register: RegisterLoad) -> Iterator[tuple[LoadedRecord, Loc, str]]:
+    """Every free-text value of the records that loaded, with its location."""
+    for loaded in register.records:
+        for loc, value in _walk(loaded.record):
+            if isinstance(value, str) and field_path(loc) in FREE_TEXT_FIELDS:
+                yield loaded, loc, value
+
+
 def _finding(code: str, loaded: LoadedRecord, loc: Loc) -> Finding:
     line, field = locate(loaded.tree, loc, "")
     return Finding(code, loaded.path, line, field)

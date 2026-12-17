@@ -12,7 +12,7 @@ from importlib import resources
 
 from bearing_register.errors import InputError
 
-DATA_FILES = ("taxonomy.yaml", "shorteners.txt")
+DATA_FILES = ("taxonomy.yaml", "shorteners.txt", "instruction_phrases.txt")
 
 
 def read_data_file(name: str) -> bytes:

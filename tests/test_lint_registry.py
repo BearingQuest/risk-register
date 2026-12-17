@@ -212,15 +212,25 @@ LINK_CODES = (
 )
 
 
-def test_the_shipped_rules_are_the_loader_record_lifecycle_and_link_codes() -> None:
+TEXT_CODES = ("BRG-E410", "BRG-W411", "BRG-W420")
+
+
+def test_the_shipped_rules_are_the_loader_record_lifecycle_link_and_text_codes() -> None:
     shipped = (*LOADER_CODES, *RECORD_CODES, *LIFECYCLE_CODES)
-    assert set(RULES) == {f"BRG-E{number}" for number in shipped} | set(LINK_CODES)
+    expected = {f"BRG-E{number}" for number in shipped} | set(LINK_CODES) | set(TEXT_CODES)
+    assert set(RULES) == expected
 
 
 def test_the_link_rules_have_checks_of_their_own() -> None:
     for code in LINK_CODES:
         assert RULES[code].check is not registry.no_findings
         assert RULES[code].check.__module__.endswith("rules_links")
+
+
+def test_the_text_rules_have_checks_of_their_own() -> None:
+    for code in TEXT_CODES:
+        assert RULES[code].check is not registry.no_findings
+        assert RULES[code].check.__module__.endswith("rules_text")
 
 
 def test_e202_is_not_registered_here() -> None:
