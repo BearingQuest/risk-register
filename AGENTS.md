@@ -21,7 +21,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     paths as in `docs/fields.md`; it reads no schema, a test checks the names) and `links.py` (what
     is wrong with a link: one parse, then the checks in a fixed order, ending in the shortener,
     punycode and mixed-script flags; standard library only, the shortener list is passed in;
-    fetches nothing)
+    fetches nothing) and `text_safety.py` (the E410 character set, by Unicode category plus named
+    ranges; phrase matching on the NFKC, case-folded text; the personal-data patterns; where a URL
+    in free text ends; standard library only, the phrase list is passed in)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
@@ -40,9 +42,12 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     problems (code, path, field, line, kind; config problems first: BRG-E005, or BRG-E112 for a
     category clash); never raises for a bad file and never repeats a value from one. A loaded record
     keeps its node `tree` (for lines) and `file_ids` holds the ID in every parsed file name, loaded
-    or not; a symlinked record folder is a BRG-E004 problem, not an error; `finding_order` is the
+    or not; `trees` holds the node tree of every file whose YAML parsed, record or config, and
+    whether its model accepted it, and `names` the path of every record file scanned (both for
+    E410); a symlinked record folder is a BRG-E004 problem, not an error; `finding_order` is the
     one sort key for problems and findings
-  - `data/` - files that ship in the package: `taxonomy.yaml` and `shorteners.txt`, read only through
+  - `data/` - files that ship in the package: `taxonomy.yaml`, `shorteners.txt` and
+    `instruction_phrases.txt`, read only through
     `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
     `read_bytes`, from a fixed allow-list of names)
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
@@ -59,8 +64,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     with a `condition` variant; E201: an accepted risk needs an active acceptance, a record is not
     superseded by itself; E202 is PR 10's), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
     each reads the link fields of the records that loaded through `core/links.py`; a finding names
-    the field, never the link or its host; the first warning rules), `examples.py` (the valid records
-    and roles.yaml the examples build on),
+    the field, never the link or its host; the first warning rules; also each `scheme://` link
+    inside a free-text field), `rules_text.py` (E410: every value and key of every parsed file and
+    every record file name; W411 and W420: the free-text fields of the records that loaded,
+    `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
+    `examples.py` (the valid records and roles.yaml the examples build on),
     `report.py` (`Finding`, `LintResult`, the message and totals lines; no color) and `runner.py`
     (`lint(root)`: the loader's findings plus every check's, sorted once with `finding_order`;
     `exit_status`: 1 only when an error exists)
@@ -80,7 +88,15 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
 - `tests/` - pytest checks
   - `test_docs_pack.py` - keeps the PRD IDs and the design pack intact
   - `test_architecture.py` - keeps `core/` pure and file I/O inside `registerfs.py` (and the
-    packaged-data read in `data/__init__.py`, and the one `open` in `sha256_hex`)
+    packaged-data read in `data/__init__.py`, and the one `open` in `sha256_hex`); keeps network
+    imports out of `src/` (`NETWORK_EXCEPTIONS`, empty) and process starts out of `src/` except
+    `git.py` (by import, by `importlib.import_module` or `__import__` with a string, by `os` or
+    `pty` call)
+  - `test_text_safety.py`, `test_lint_text.py` - the character set (every named code point, every
+    category, the fillers), the phrase match, the personal-data patterns with what registers are
+    full of as the must-not-match list, where a URL ends, and E410, W411, W420 and the links inside
+    free text end to end (a value, a key, a file that failed its model, a config file, a file name;
+    the layer for each character class; a canary in no output or log)
   - `test_ids.py`, `test_slug.py`, `test_registerfs.py` - IDs, slugs and file names, and the safe
     file-access layer (symlinks, FIFOs, size cap, failed writes; `read_config` for the config files)
   - `test_scales.py` - the likelihood anchors and impact bands: every boundary, open top bands,
@@ -179,6 +195,7 @@ the version CI pins:
 - Run `make check` before opening any PR.
 - Work on a branch. Never push to `main` and never merge.
 - All register file I/O goes through `registerfs.py`.
+- Only git.py starts a process in src/; nothing in src/ makes a network call.
 - Only `config.py` reads the environment. `core/` imports nothing outside the
   standard library and this package.
 - Never log secrets or free text from users, and never use `print`.

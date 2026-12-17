@@ -1,20 +1,22 @@
 """The link rules (R65, R68): what is wrong with a link, and where it points.
 
-Each rule reads the link fields of the records that loaded and asks `core.links.analyze` about the
-link. The schema keeps only a shape check, so every judgement of a link is made here and the user
-gets the specific code and Fix. A finding names the field, never the link or its host: a link can
-carry credentials or tracking text. Nothing is fetched (R67).
+Each rule reads the link fields of the records that loaded, and the `scheme://` links inside their
+free-text fields, and asks `core.links.analyze` about each link. The schema keeps only a shape
+check, so every judgement of a link is made here and the user gets the specific code and Fix. A
+finding names the field, never the link or its host: a link can carry credentials or tracking
+text. Nothing is fetched (R67).
 """
 
 from collections.abc import Callable, Iterable, Iterator
 from functools import cache
 
 from bearing_register.core.links import LinkReport, analyze
+from bearing_register.core.text_safety import find_urls
 from bearing_register.data import read_data_file
 from bearing_register.lint.examples import BEARING, RISK_PATH, risk_with
 from bearing_register.lint.registry import rule
 from bearing_register.lint.report import Finding
-from bearing_register.lint.rules_records import Loc, _finding, _walk
+from bearing_register.lint.rules_records import Loc, _finding, _walk, field_path, free_texts
 from bearing_register.register import LoadedRecord, RegisterLoad
 from bearing_register.schema.config import EvidenceAction
 
@@ -23,17 +25,11 @@ from bearing_register.schema.config import EvidenceAction
 LINK_FIELDS = frozenset({"evidence[].url", "aiia.url", "dpia", "soa", "ticket_url"})
 EVIDENCE_URL = "evidence[].url"
 LIMIT = "A passing link is not a verified or safe destination."
-
-
-def field_path(loc: Loc) -> str:
-    """A location as `docs/fields.md` writes it: dots between names, `[]` for a list position."""
-    path = ""
-    for part in loc:
-        if isinstance(part, int):
-            path += "[]"
-        else:
-            path += f".{part}" if path else part
-    return path
+SCOPE = (
+    "Links written inside free text are checked too: a link there is a run that starts with a "
+    "scheme and ://, and it ends at a space, or before a full stop, comma or closing bracket that "
+    "closes nothing in it. A link with no // and a bare host are not found. "
+)
 
 
 @cache
@@ -58,8 +54,12 @@ def _links(
 def _flag(
     register: RegisterLoad, code: str, flagged: Callable[[LinkReport], bool]
 ) -> Iterable[Finding]:
+    """Link fields, then the links inside free-text fields, under the field's own path."""
     for loaded, loc, report in _links(register):
         if flagged(report):
+            yield _finding(code, loaded, loc)
+    for loaded, loc, text in free_texts(register):
+        if any(flagged(_report(url)) for url in find_urls(text)):
             yield _finding(code, loaded, loc)
 
 
@@ -82,7 +82,7 @@ def _with_domains(action: str, url: str) -> dict[str, str]:
     title="Link isn't https",
     why="The link at {field} isn't an https link.",
     detail="A link that runs code (javascript:), embeds data (data:), reads a local file (file:) "
-    "or isn't encrypted (http:) is refused, and so is a link with no scheme. " + LIMIT,
+    "or isn't encrypted (http:) is refused, and so is a link with no scheme. " + SCOPE + LIMIT,
     fix="Use a full link that starts with https://.",
     passing=PASSING,
     failing={RISK_PATH: _linking("javascript:alert(1)")},
@@ -97,7 +97,7 @@ def link_is_https(register: RegisterLoad) -> Iterable[Finding]:
     title="Link points at a bare IP address",
     why="The link at {field} points at an IP address instead of a name.",
     detail="Every form is caught: 127.0.0.1, an IPv6 address in brackets, and the integer, octal "
-    "and hex forms a browser also accepts (2130706433, 0177.0.0.1, 0x7f000001). " + LIMIT,
+    "and hex forms a browser also accepts (2130706433, 0177.0.0.1, 0x7f000001). " + SCOPE + LIMIT,
     fix="Link to a host name, not an IP address.",
     passing=PASSING,
     failing={RISK_PATH: _linking("https://2130706433/report")},
@@ -112,7 +112,7 @@ def link_is_not_an_address(register: RegisterLoad) -> Iterable[Finding]:
     title="Link uses a shortener",
     why="The link at {field} goes through a link shortener.",
     detail="A shortened link hides where it leads. The host and any subdomain of a host on the "
-    "shipped list match. " + LIMIT,
+    "shipped list match. " + SCOPE + LIMIT,
     fix="Replace it with the full link to the destination.",
     passing=PASSING,
     failing={RISK_PATH: _linking("https://bit.ly/3abc")},
@@ -128,6 +128,7 @@ def link_is_not_shortened(register: RegisterLoad) -> Iterable[Finding]:
     why="The link at {field} holds user-info before the host.",
     detail="In https://a@b.example the host is b.example, which is a common way to make a link "
     "look like another site, and a password in a link ends up in every copy of the register. "
+    + SCOPE
     + LIMIT,
     fix="Remove everything up to and including the @ sign.",
     passing=PASSING,
@@ -145,7 +146,7 @@ def link_has_no_user_info(register: RegisterLoad) -> Iterable[Finding]:
     detail="Refused: no host, an uppercase letter, a trailing dot, percent-encoding, a backslash, "
     "a port outside 1 to 65535, a bad bracket, a host that doesn't convert to ASCII, and the "
     "characters ß, ς and the zero-width joiners, which the conversion would change without a "
-    "word. " + LIMIT,
+    "word. " + SCOPE + LIMIT,
     fix="Write the host in lowercase, as plain text, with no trailing dot.",
     passing=PASSING,
     failing={RISK_PATH: _linking("https://exa%6dple.org/report")},
@@ -208,7 +209,9 @@ def evidence_link_is_allowed_warn(register: RegisterLoad) -> Iterable[Finding]:
     detail="A host that swaps a Latin letter for a lookalike from another script can pass for "
     "another site. "
     "The check is rough: it compares the first word of each letter's Unicode name within one "
-    "label, so it can miss a lookalike and can flag an honest mix, such as Japanese. " + LIMIT,
+    "label, so it can miss a lookalike and can flag an honest mix, such as Japanese. "
+    + SCOPE
+    + LIMIT,
     fix="Check the host is the one you mean, and link to a host written in one script.",
     passing=PASSING,
     failing={RISK_PATH: _linking(f"https://{chr(0x430)}pple.com/report")},
@@ -223,7 +226,9 @@ def link_host_is_one_script(register: RegisterLoad) -> Iterable[Finding]:
     title="Link's host is written in punycode",
     why="The host of the link at {field} is an internationalized name, which shows as punycode.",
     detail="The host is converted to ASCII first, so a Unicode host and its xn-- form are the "
-    "same. A host that also mixes scripts gets BRG-W406 instead, since that says more. " + LIMIT,
+    "same. A host that also mixes scripts gets BRG-W406 instead, since that says more. "
+    + SCOPE
+    + LIMIT,
     fix="Check the host is the one you mean; use an ASCII host where one exists.",
     passing=PASSING,
     failing={

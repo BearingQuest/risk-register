@@ -211,3 +211,93 @@ def test_text_other_yaml_tools_would_retype_is_ambiguous_when_plain(text: str) -
 )
 def test_ordinary_text_is_not_ambiguous(text: str) -> None:
     assert not is_ambiguous_plain(text)
+
+
+# -- which layer catches which character (BRG-E410 catches what the loader lets through) --------
+# PyYAML's reader refuses a raw C0 or C1 control (except tab, LF, CR and U+0085) and U+FFFE and
+# U+FFFF, with no line. A raw U+0085, U+2028 or U+2029 is a line break to the scanner, so in a
+# plain scalar, a block scalar or a key it breaks the syntax; in a double-quoted scalar U+0085 is
+# folded to a space (nothing is left to find) and U+2028 and U+2029 are kept. Everything else
+# (format, private-use, unassigned, filler characters) loads, and so does any character written as
+# an escape: those are E410's, in tests/test_lint_text.py.
+
+RAW_REFUSED = [
+    "\x00",
+    "\x07",
+    "\x08",
+    "\x0b",
+    "\x0c",
+    "\x0e",
+    "\x1f",
+    "\x7f",
+    "\x80",
+    "\x84",
+    "\x86",
+    "\x9f",
+    "\U0000fffe",
+    "\U0000ffff",
+]
+
+
+@pytest.mark.parametrize("char", RAW_REFUSED)
+@pytest.mark.parametrize(
+    "template",
+    ["a: x{c}y\n", 'a: "x{c}y"\n', "a: |\n  x{c}y\n", '"k{c}k": v\n'],
+    ids=["plain", "quoted", "block", "key"],
+)
+def test_a_raw_control_or_noncharacter_is_refused_by_the_loader(char: str, template: str) -> None:
+    assert refused(template.format(c=char)).code == "BRG-E001"
+
+
+@pytest.mark.parametrize("char", ["\x85", "\U00002028", "\U00002029"])
+@pytest.mark.parametrize(
+    "template", ["a: x{c}y\n", "a: |\n  x{c}y\n", '"k{c}k": v\n'], ids=["plain", "block", "key"]
+)
+def test_a_raw_line_break_character_outside_quotes_is_refused_by_the_loader(
+    char: str, template: str
+) -> None:
+    assert refused(template.format(c=char)).code == "BRG-E001"
+
+
+def test_a_raw_nel_inside_double_quotes_is_folded_to_a_space() -> None:
+    """Nothing is left of the character for a rule to find, so the loader is the layer."""
+    assert scalar(load('a: "x\x85y"\n').entries["a"]).text == "x y"
+
+
+@pytest.mark.parametrize("char", ["\U00002028", "\U00002029"])
+def test_a_raw_line_or_paragraph_separator_inside_double_quotes_is_kept(char: str) -> None:
+    assert scalar(load(f'a: "x{char}y"\n').entries["a"]).text == f"x{char}y"
+
+
+@pytest.mark.parametrize(
+    "char",
+    [
+        "\U0000200b",  # zero width space
+        "\U0000202e",  # right-to-left override
+        "\U00002066",  # left-to-right isolate
+        "\U0000feff",  # a BOM in the middle of text
+        "\U0000e000",  # private use
+        "\U0000fdd0",  # unassigned for good
+        "\U000e0041",  # a tag character
+        "\U0000115f",  # a Hangul filler
+        "\U00002800",  # braille blank
+        "\U000e0100",  # a variation selector
+    ],
+)
+def test_a_format_private_use_unassigned_or_filler_character_loads_in_a_value_and_a_key(
+    char: str,
+) -> None:
+    root = load(f'a: "x{char}y"\n"k{char}k": v\n')
+    assert scalar(root.entries["a"]).text == f"x{char}y"
+    assert f"k{char}k" in root.entries
+
+
+@pytest.mark.parametrize(
+    "escape",
+    ["\\x07", "\\0", "\\x7f", "\\x80", "\\x85", "\\N", "\\L", "\\P", "\\ufffe", "\\ud800"],
+)
+def test_a_character_written_as_an_escape_gets_past_the_loader(escape: str) -> None:
+    text = scalar(load(f'a: "x{escape}y"\n').entries["a"]).text
+    assert len(text) == 3
+    assert text[0] == "x"
+    assert text[2] == "y"
