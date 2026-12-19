@@ -20,7 +20,9 @@ THIS_BRANCH = "this branch"
 class Finding:
     """One rule firing. `path` is None for a finding about the branch as a whole.
 
-    `kind` picks one of the rule's why sentences; it is empty or one of `registry.KINDS`.
+    `kind` picks one of the rule's why sentences; it is empty or one of `registry.KINDS`. `other`
+    is the path of a second file the finding is about (the closest title, for BRG-W120); a rule's
+    sentence shows it with an `{other}` token, escaped like `path`.
     """
 
     code: str
@@ -28,6 +30,7 @@ class Finding:
     line: int | None = None
     field: str = ""
     kind: str = ""
+    other: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,8 @@ def render_finding(finding: Finding) -> str:
     rule = RULES[finding.code]
     variant = rule.variants.get(finding.kind)
     why = variant.why if variant else rule.why
-    sentence = why.format(field=_field(finding.field))
+    other = _plain(finding.other) if finding.other is not None else "another file"
+    sentence = why.format(field=_field(finding.field), other=other)
     fix = rule.fix_for(finding.kind)
     return f"{rule.severity} {rule.code} {_place(finding)}: {sentence}\n  Fix: {fix}"
 

@@ -16,7 +16,9 @@ horizon_months: 12
 created: 2026-12-02
 """
 RISK_TWO_PATH = "risks/R-0002-reused-passwords.yaml"
-RISK_TWO = RISK.replace("R-0001", "R-0002")
+RISK_TWO = RISK.replace("R-0001", "R-0002").replace(
+    "Attacker signs in with a stolen password", "Staff reuse one password across many services"
+)
 # An accepted risk with every field its status gates ask for, so only a missing acceptance fails.
 ACCEPTED_RISK = (
     RISK.replace("status: identified", "status: accepted")

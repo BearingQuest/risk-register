@@ -27,7 +27,9 @@ from bearing_register.register import RegisterLoad
 
 MAIN_BEARING = f"{BEARING}default_branch: main\n"
 RISK_THREE_PATH = "risks/R-0003-weak-backups.yaml"
-RISK_THREE = RISK.replace("R-0001", "R-0003")
+RISK_THREE = RISK.replace("R-0001", "R-0003").replace(
+    "Attacker signs in with a stolen password", "Backups cannot be restored after an attack"
+)
 RISK_TWO_RENAMED_PATH = "risks/R-0002-password-reuse.yaml"
 
 SKIPPED = (

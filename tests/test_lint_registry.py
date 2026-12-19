@@ -106,7 +106,7 @@ def test_a_variant_may_carry_its_own_fix_and_fix_for_falls_back_to_the_rules(fre
         ("invalid", registry.Variant("w", EXAMPLE), "not a problem kind"),
         ("title\nforged", registry.Variant("w", EXAMPLE), "not a problem kind"),
         ("missing", registry.Variant("w", {}), "needs a failing example"),
-        ("missing", registry.Variant("{other}", EXAMPLE), "can't fill"),
+        ("missing", registry.Variant("{unknown}", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("{", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("{0}", EXAMPLE), "can't fill"),
         ("missing", registry.Variant("w", EXAMPLE, fix=""), "empty Fix"),
@@ -214,12 +214,13 @@ LINK_CODES = (
 
 TEXT_CODES = ("BRG-E410", "BRG-W411", "BRG-W420")
 BASELINE_CODES = ("BRG-E105", "BRG-E106", "BRG-E310", "BRG-W301", "BRG-E301")
+CONTENT_CODES = ("BRG-W120", "BRG-E202", "BRG-E109")
 
 
 def test_the_shipped_rules_are_the_loader_record_lifecycle_link_text_and_baseline_codes() -> None:
     shipped = (*LOADER_CODES, *RECORD_CODES, *LIFECYCLE_CODES)
     expected = {f"BRG-E{number}" for number in shipped} | set(LINK_CODES) | set(TEXT_CODES)
-    assert set(RULES) == expected | set(BASELINE_CODES)
+    assert set(RULES) == expected | set(BASELINE_CODES) | set(CONTENT_CODES)
 
 
 def test_the_link_rules_have_checks_of_their_own() -> None:
@@ -234,8 +235,11 @@ def test_the_text_rules_have_checks_of_their_own() -> None:
         assert RULES[code].check.__module__.endswith("rules_text")
 
 
-def test_e202_is_not_registered_here() -> None:
-    assert "BRG-E202" not in RULES and "BRG-E202" not in registry.RESERVED
+def test_the_content_rules_have_checks_of_their_own() -> None:
+    for code in CONTENT_CODES:
+        assert RULES[code].check is not registry.no_findings
+        assert RULES[code].check.__module__.endswith("rules_content")
+        assert code not in registry.RESERVED
 
 
 def test_the_lifecycle_rules_have_checks_of_their_own() -> None:

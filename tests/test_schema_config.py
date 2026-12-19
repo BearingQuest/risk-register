@@ -103,6 +103,7 @@ def test_the_full_set_uses_every_field_and_the_minimal_set_only_the_required_one
         "categories",
         "title_similarity",
         "evidence_domains",
+        "binary_allow",
     ]
     assert {path for path in unset(minimal.roles) if "." not in path} == set()
     assert {path for path in unset(minimal.appetite) if "." not in path} == {"categories"}
@@ -270,6 +271,54 @@ def test_evidence_domains_need_a_host_and_a_known_action() -> None:
     assert types(
         BearingConfig, f"{BEARING}evidence_domains:\n  allow: [example.org]\n  action: block\n"
     ) == ["bad_choice"]
+
+
+# -- binary_allow ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "pattern", ["docs/**", "*.png", "docs/readme/*.png", "**/*.ico", "a?.bin", "x" * 255, "docs"]
+)
+def test_a_path_pattern_from_the_repository_root_is_accepted(pattern: str) -> None:
+    assert check(BearingConfig, f'{BEARING}binary_allow: ["{pattern}"]\n') == []
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "",
+        "/docs/**",
+        "docs/",
+        "../secrets/*",
+        "docs/../x",
+        "docs\\\\logo.png",
+        "a\\u0007b",
+        "x" * 256,
+    ],
+)
+def test_a_pattern_that_is_absolute_climbs_out_or_is_not_plain_text_is_refused(
+    pattern: str,
+) -> None:
+    text = f'{BEARING}binary_allow: ["{pattern}"]\n'
+    assert types(BearingConfig, text) == ["bad_glob"]
+
+
+def test_binary_allow_is_a_list_of_text_and_a_bare_star_must_be_quoted() -> None:
+    assert types(BearingConfig, f"{BEARING}binary_allow: docs/**\n") != []
+    assert types(BearingConfig, f"{BEARING}binary_allow: [3]\n") != []
+    assert check(BearingConfig, f"{BEARING}binary_allow: []\n") == []
+
+
+def test_a_bad_pattern_is_a_fixed_e005_sentence_that_never_repeats_the_pattern(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "bearing.yaml").write_text(
+        f'{BEARING}binary_allow: ["../hunter2-do-not-echo"]\n', encoding="utf-8"
+    )
+    problems = load_register(tmp_path).problems
+    assert [(p.code, p.field) for p in problems] == [("BRG-E005", "binary_allow[0]")]
+    assert "hunter2" not in problems[0].message
+    assert "repository" in problems[0].message
 
 
 # -- adopter categories ----------------------------------------------------------------------

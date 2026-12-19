@@ -208,6 +208,7 @@ its added categories are valid category ids in records and in `appetite.yaml`.
 | bearing.yaml | `evidence_domains` | block | optional |  | Limits evidence links to listed hosts (R68). Left out means no limit. | proposal: name |
 | bearing.yaml | `evidence_domains.allow` | list of host name | always | 1 to 100 items; each lowercase, at least two labels; no scheme, port, path or wildcard | Host names an evidence link may point to (R68). | proposal: type, proposal: name |
 | bearing.yaml | `evidence_domains.action` | action | always | warn \| fail | What lint does with a link to any other host. | proposal: name |
+| bearing.yaml | `binary_allow` | list of path pattern | optional | 0 to 100 items; each up to 255 characters, from the repository root; * and ? stay in one folder, ** crosses folders; no `..`, backslash, or leading or trailing / | Paths from the repository root where a tracked binary file is allowed, such as docs/readme/** (R14). Left out means none is allowed. | proposal: type, proposal: name |
 | roles.yaml | `roles` | mapping of role to block | always | 1 to 100 entries; each key a role | The roles, each under its own name (R49). |  |
 | roles.yaml | `roles.<key>.members` | list of GitHub username | always | 1 to 100 items; each 1 to 39; letters, digits, single hyphens inside | The GitHub usernames of the role's members. |  |
 | roles.yaml | `roles.<key>.team` | team | optional | org/team-slug; used only to request reviews | A GitHub team to request reviews from. Never used to decide who may approve. | proposal: type |

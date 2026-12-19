@@ -108,6 +108,7 @@ _OWN_TYPES = frozenset(
         "not_supported",
         "computed",
         "bad_branch",
+        "bad_glob",
         "bad_threshold",
         "bad_hostname",
         "bad_user",
@@ -188,6 +189,8 @@ class RegisterLoad:
     `trees` holds every file whose YAML parsed, record or config, loaded or not; `names` holds
     the path of every record file scanned, whatever its name. `baseline` is the default branch's
     record IDs, which `lint` adds after loading; it is `None` when no comparison was asked for.
+    `binary_files` is the paths of the binary files HEAD tracks outside the allow-list, which
+    `lint` adds with the baseline; it is `None` when they were not looked for or could not be read.
     """
 
     records: tuple[LoadedRecord, ...]
@@ -200,6 +203,7 @@ class RegisterLoad:
     trees: tuple[ParsedFile, ...] = ()
     names: tuple[str, ...] = ()
     baseline: Baseline | None = None
+    binary_files: tuple[str, ...] | None = None
 
 
 _FOLDER_ORDER = {record_type.folder: index for index, record_type in enumerate(RecordType)}
