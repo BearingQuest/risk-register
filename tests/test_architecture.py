@@ -270,7 +270,7 @@ DYNAMIC_IMPORTS = frozenset({"import_module", "__import__"})
 # src-relative path -> the network modules that file may import. Empty today: the Git host API
 # calls of a later milestone go here, one named file each.
 NETWORK_EXCEPTIONS: dict[str, frozenset[str]] = {}
-# The one file that may start a process. PR 10 adds it; until then nothing may.
+# The one file that may start a process: it reads the git object database (tests/test_git.py).
 PROCESS_STARTER = SRC / "git.py"
 NOT_LITERAL = "<not a string literal>"
 

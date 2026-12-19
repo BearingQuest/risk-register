@@ -23,11 +23,18 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     punycode and mixed-script flags; standard library only, the shortener list is passed in;
     fetches nothing) and `text_safety.py` (the E410 character set, by Unicode category plus named
     ranges; phrase matching on the NFKC, case-folded text; the personal-data patterns; where a URL
-    in free text ends; standard library only, the phrase list is passed in)
+    in free text ends; standard library only, the phrase list is passed in) and `baseline.py` (the
+    default branch's record IDs: `Baseline`, and `parse_tree`, which reads the bytes of `git ls-tree
+    -r -z` and keeps only regular record files in a record folder; names only, never content)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
     config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path
+  - `git.py` - the only module in `src/` that starts a process: `_git` runs `rev-parse`, `merge-base`,
+    `symbolic-ref` and `ls-tree` and nothing else, with a fixed argument list, no shell, a timeout,
+    `-c core.fsmonitor=false`, refs and object IDs validated, and a built environment (`PATH` from
+    `Settings.path`, `LC_ALL=C`, no prompts, no optional locks, no replace objects, no system or
+    global config); a failed call returns `None`; it never writes
   - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
     `RecordModel` base, `PlainStr`, `plain_tree`, `DecimalText`, `LinkText` (a shape check only: `core/links.py` and the link
     rules judge a link), the field helpers `required` and `optional`), `taxonomy.py` (the 14
@@ -62,16 +69,25 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     E112; their check finds nothing), `rules_records.py` (E104, E111, E006: real checks on the
     records that loaded), `rules_lifecycle.py` (E200: the gate table applied to each loaded record,
     with a `condition` variant; E201: an accepted risk needs an active acceptance, a record is not
-    superseded by itself; E202 is PR 10's), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
+    superseded by itself; E202 is PR 10b's), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
     each reads the link fields of the records that loaded through `core/links.py`; a finding names
     the field, never the link or its host; the first warning rules; also each `scheme://` link
     inside a free-text field), `rules_text.py` (E410: every value and key of every parsed file and
     every record file name; W411 and W420: the free-text fields of the records that loaded,
     `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
+    `baseline.py` (reads the default branch through `git.py` into a `Baseline`: `BaselineOptions`,
+    `resolve`; the default branch is the `--default-branch` flag, then `refs/remotes/origin/HEAD`,
+    then `default_branch` in bearing.yaml, last because a pull request can edit it),
+    `rules_baseline.py` (E105: two files, one ID; E106: this branch adds an ID the default branch's tip
+    already holds; E310: an ID at the merge-base has no file; W301 and E301: the comparison was
+    skipped; a finding names a file, or "this branch"; these compare through `register.baseline`),
     `examples.py` (the valid records and roles.yaml the examples build on),
     `report.py` (`Finding`, `LintResult`, the message and totals lines; no color) and `runner.py`
-    (`lint(root)`: the loader's findings plus every check's, sorted once with `finding_order`;
-    `exit_status`: 1 only when an error exists)
+    (`lint(root, baseline)`: the loader's findings plus every check's, sorted once with
+    `finding_order`; with no `baseline` options nothing is compared and W301 never appears, `brg lint`
+    always passes them; `exit_status`: 1 only when an error exists); `registry.py`'s `GitExample` is an
+    example that carries a git history for the rules that compare with the default branch (`brg explain`
+    prints it as a short "History:" list before the files)
   - `commands/` - `lint.py`, `explain.py` and `evidence.py`: what `brg lint`, `brg explain` and
     `brg evidence hash` do, called from `cli.py`; `evidence.py`'s `sha256_hex` is the one function
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
@@ -129,10 +145,18 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     no host or URL in any output), and `brg evidence hash` (hashlib parity, a read-size spy, refusals
     before any open, a swapped file and a swapped FIFO under a subprocess timeout)
   - `_golden.py` - the golden helper and the writer for example registers (always a `tmp_path`);
+    `run_example` lints an example, building the repository first for a `GitExample`;
     `conftest.py` adds `--update-golden`
   - `_records.py` - helpers the record tests share
   - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
     and the NOTICE contents
+  - `test_git.py`, `test_baseline.py`, `test_lint_baseline.py` - `git.py` (an argv recorder: every
+    call has the fsmonitor flag, a read-only subcommand and exactly the built environment; paths
+    after `--`; refusals; no global or system config), the baseline in real repositories (the
+    default-branch order, tip and merge-base, a shallow clone, unrelated histories, a subfolder) and
+    E105, E106, E310, W301 and E301 end to end, with `--default-branch` and `--require-baseline`
+  - `_git.py` - builds real repositories in a `tmp_path` with a fixed author, date and branch name
+    and no global or system config; the only place a test commits
   - `test_hooks.py` - the pre-push hook and the Makefile recipes
   - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`
   - `test_project_config.py` - `pyproject.toml` guardrails

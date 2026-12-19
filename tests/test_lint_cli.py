@@ -15,6 +15,7 @@ from bearing_register.lint.examples import RISK, RISK_PATH, risk_with
 from bearing_register.lint.registry import MILESTONE, RESERVED, RULES
 
 runner = CliRunner()
+pytestmark = pytest.mark.usefixtures("readable_default_branch")
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,261 @@
+"""The baseline: which IDs the default branch holds, read from file names in real repositories."""
+
+from pathlib import Path
+
+import pytest
+from _git import branch_from, commit, init_repo
+from _git import git as run_git
+from _records import CANARY
+
+from bearing_register import git
+from bearing_register.core.baseline import Baseline, parse_tree
+from bearing_register.core.ids import RecordId
+from bearing_register.lint.baseline import BaselineOptions, resolve
+from bearing_register.schema.config import BearingConfig
+
+R1 = RecordId("R", 1)
+R2 = RecordId("R", 2)
+R3 = RecordId("R", 3)
+FIRST = {"risks/R-0001-first.yaml": "id: R-0001\n"}
+SECOND = {**FIRST, "risks/R-0002-second.yaml": "id: R-0002\n"}
+THIRD = {**FIRST, "risks/R-0003-third.yaml": "id: R-0003\n"}
+NOTHING = BaselineOptions()
+
+
+def entry(path: str, mode: str = "100644", kind: str = "blob") -> bytes:
+    return f"{mode} {kind} {'a' * 40}\t{path}".encode() + b"\x00"
+
+
+def bearing(branch: str) -> BearingConfig:
+    return BearingConfig.model_validate({"mode": "live", "default_branch": branch})
+
+
+# -- parse_tree: git output is data -----------------------------------------------------------
+
+
+def test_parse_tree_maps_each_record_id_to_its_path() -> None:
+    output = entry("risks/R-0001-first.yaml") + entry("issues/I-0007-broken.yaml", "100755")
+    assert parse_tree(output) == {
+        R1: "risks/R-0001-first.yaml",
+        RecordId("I", 7): "issues/I-0007-broken.yaml",
+    }
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        entry("risks/R-0001-first.yaml", "120000"),  # a symlink
+        entry("risks/R-0001-first.yaml", "160000", "commit"),  # a submodule
+        entry("risks/R-0001-first.yaml", kind="tree"),
+        entry("risks/sub/R-0001-first.yaml"),  # nested
+        entry("R-0001-first.yaml"),  # not in a record folder
+        entry("docs/R-0001-first.yaml"),  # not a record folder
+        entry("risks/I-0001-first.yaml"),  # an issue ID in the risks folder
+        entry("risks/R-0001.yaml"),  # no slug
+        entry("risks/R-0000-first.yaml"),  # IDs start at 1
+        entry("risks/r-0001-first.yaml"),
+        entry("risks/R-0001-first.yml"),
+        b"risks/R-0001-first.yaml\x00",  # no metadata
+        b"100644 blob\tonly-two-fields\x00",
+        b"\x00\x00",
+        b"",
+    ],
+)
+def test_parse_tree_ignores_what_is_not_a_record_file(line: bytes) -> None:
+    assert parse_tree(line) == {}
+
+
+def test_parse_tree_ignores_a_name_that_is_not_utf8() -> None:
+    bad = b"100644 blob " + b"a" * 40 + b"\trisks/R-0001-\xff.yaml\x00"
+    assert parse_tree(bad) == {}
+
+
+def test_parse_tree_keeps_the_first_path_when_two_files_hold_one_id() -> None:
+    output = entry("risks/R-0001-aaa.yaml") + entry("risks/R-0001-bbb.yaml")
+    assert parse_tree(output) == {R1: "risks/R-0001-aaa.yaml"}
+
+
+# -- the cases with no baseline ---------------------------------------------------------------
+
+
+def test_a_folder_that_is_not_a_repository_is_skipped(tmp_path: Path) -> None:
+    assert resolve(tmp_path, None, NOTHING) == Baseline("skipped")
+
+
+def test_the_required_flag_is_carried_into_a_skipped_baseline(tmp_path: Path) -> None:
+    assert resolve(tmp_path, None, BaselineOptions(require=True)).required
+
+
+def test_a_repository_with_no_commits_has_an_empty_baseline_that_counts_as_compared(
+    tmp_path: Path,
+) -> None:
+    root = init_repo(tmp_path / "fresh")
+    assert resolve(root, None, NOTHING) == Baseline("compared")
+
+
+def test_a_detached_head_with_no_readable_branch_is_skipped(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, FIRST)
+    run_git(root, "checkout", "--quiet", "--detach")
+    assert resolve(root, None, NOTHING).state == "skipped"
+
+
+def test_commits_but_no_branch_named_anywhere_is_skipped(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, FIRST)
+    assert resolve(root, None, NOTHING).state == "skipped"
+
+
+def test_a_branch_that_does_not_exist_is_skipped(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, FIRST)
+    assert resolve(root, bearing("trunk"), NOTHING).state == "skipped"
+    assert resolve(root, None, BaselineOptions("trunk")).state == "skipped"
+
+
+def test_unrelated_histories_have_no_merge_base(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, FIRST)
+    run_git(root, "checkout", "--quiet", "--orphan", "other")
+    commit(root, SECOND)
+    assert resolve(root, bearing("main"), NOTHING).state == "skipped"
+
+
+def test_a_shallow_checkout_that_cannot_find_the_merge_base_is_skipped(tmp_path: Path) -> None:
+    origin = init_repo(tmp_path / "origin")
+    first = commit(origin, FIRST)
+    commit(origin, SECOND)
+    branch_from(origin, "feature", first)
+    commit(origin, THIRD)
+    clone = tmp_path / "clone"
+    url = origin.as_uri()
+    run_git(tmp_path, "clone", "--quiet", "--depth", "1", "--branch", "feature", url, str(clone))
+    run_git(clone, "fetch", "--quiet", "--depth", "1", "origin", "main:refs/remotes/origin/main")
+    assert resolve(clone, bearing("main"), NOTHING).state == "skipped"
+
+
+# -- what a baseline holds --------------------------------------------------------------------
+
+
+def two_branches(tmp_path: Path) -> Path:
+    """main moved on (R-0002 added) after `work` branched, so tip and merge-base differ."""
+    root = init_repo(tmp_path / "repo")
+    first = commit(root, FIRST)
+    commit(root, SECOND)
+    branch_from(root, "work", first)
+    return root
+
+
+def test_the_tip_and_the_merge_base_are_two_different_snapshots(tmp_path: Path) -> None:
+    baseline = resolve(two_branches(tmp_path), bearing("main"), NOTHING)
+    assert baseline.state == "compared"
+    assert set(baseline.tip) == {R1, R2}
+    assert set(baseline.base) == {R1}
+    assert baseline.tip[R2] == "risks/R-0002-second.yaml"
+
+
+def test_the_baseline_reads_names_only_so_a_record_is_its_id_not_its_path(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, {"risks/R-0001-old-slug.yaml": CANARY})
+    baseline = resolve(root, bearing("main"), NOTHING)
+    assert baseline.base == {R1: "risks/R-0001-old-slug.yaml"}
+
+
+def test_a_register_in_a_subfolder_gets_paths_relative_to_it(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, {f"register/{name}": text for name, text in SECOND.items()} | {"README": "x\n"})
+    baseline = resolve(root / "register", bearing("main"), NOTHING)
+    assert baseline.tip == {R1: "risks/R-0001-first.yaml", R2: "risks/R-0002-second.yaml"}
+
+
+# -- which branch is the default branch -------------------------------------------------------
+
+
+def with_three_branches(tmp_path: Path) -> Path:
+    """main (R-0001), dev (+R-0002) and rel (+R-0003), each also a remote-tracking ref; the
+    remote's HEAD names dev; HEAD sits on a branch cut from main."""
+    root = init_repo(tmp_path / "repo")
+    main = commit(root, FIRST)
+    branch_from(root, "dev", main)
+    dev = commit(root, SECOND)
+    branch_from(root, "rel", main)
+    rel = commit(root, THIRD)
+    branch_from(root, "work", main)
+    for name, tip in (("main", main), ("dev", dev), ("rel", rel)):
+        run_git(root, "update-ref", f"refs/remotes/origin/{name}", tip)
+    run_git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev")
+    return root
+
+
+def tip_of(root: Path, config: BearingConfig | None, flag: str | None) -> set[RecordId]:
+    return set(resolve(root, config, BaselineOptions(flag)).tip)
+
+
+def test_the_flag_beats_the_remote_head_and_bearing_yaml(tmp_path: Path) -> None:
+    root = with_three_branches(tmp_path)
+    assert tip_of(root, bearing("main"), "rel") == {R1, R3}
+
+
+def test_the_remote_head_beats_bearing_yaml(tmp_path: Path) -> None:
+    root = with_three_branches(tmp_path)
+    assert tip_of(root, bearing("rel"), None) == {R1, R2}
+
+
+def test_bearing_yaml_is_the_local_fallback(tmp_path: Path) -> None:
+    root = with_three_branches(tmp_path)
+    run_git(root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    assert tip_of(root, bearing("rel"), None) == {R1, R3}
+
+
+def test_a_flag_naming_a_missing_branch_does_not_fall_back_to_another_source(
+    tmp_path: Path,
+) -> None:
+    root = with_three_branches(tmp_path)
+    assert resolve(root, bearing("rel"), BaselineOptions("missing")).state == "skipped"
+
+
+def test_a_remote_head_pointing_nowhere_does_not_fall_back_to_bearing_yaml(
+    tmp_path: Path,
+) -> None:
+    root = with_three_branches(tmp_path)
+    run_git(root, "update-ref", "-d", "refs/remotes/origin/dev")
+    assert resolve(root, bearing("rel"), NOTHING).state == "skipped"
+
+
+def test_the_remote_copy_of_a_branch_comes_before_the_local_one(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    main = commit(root, FIRST)
+    local = commit(root, SECOND)
+    run_git(root, "update-ref", "refs/remotes/origin/main", main)
+    branch_from(root, "work", main)
+    assert run_git(root, "rev-parse", "refs/heads/main") == local
+    assert tip_of(root, None, "main") == {R1}
+
+
+def test_the_local_branch_is_used_when_there_is_no_remote_copy(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, SECOND)
+    assert tip_of(root, None, "main") == {R1, R2}
+
+
+def test_a_head_with_no_commit_that_is_not_a_branch_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = init_repo(tmp_path / "fresh")
+    monkeypatch.setattr(git, "on_a_branch", lambda root: False)
+    assert resolve(root, None, NOTHING).state == "skipped"
+
+
+def test_a_tree_git_cannot_list_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = two_branches(tmp_path)
+    monkeypatch.setattr(git, "record_files", lambda root, commit: None)
+    assert resolve(root, bearing("main"), NOTHING).state == "skipped"
+
+
+def test_a_replace_ref_cannot_change_what_the_default_branch_says(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    first = commit(root, FIRST)
+    second = commit(root, SECOND)
+    run_git(root, "replace", second, first)
+    assert run_git(root, "ls-tree", "-r", "--name-only", second).count("\n") == 0  # replaced
+    assert set(resolve(root, bearing("main"), NOTHING).tip) == {R1, R2}

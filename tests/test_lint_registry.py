@@ -213,12 +213,13 @@ LINK_CODES = (
 
 
 TEXT_CODES = ("BRG-E410", "BRG-W411", "BRG-W420")
+BASELINE_CODES = ("BRG-E105", "BRG-E106", "BRG-E310", "BRG-W301", "BRG-E301")
 
 
-def test_the_shipped_rules_are_the_loader_record_lifecycle_link_and_text_codes() -> None:
+def test_the_shipped_rules_are_the_loader_record_lifecycle_link_text_and_baseline_codes() -> None:
     shipped = (*LOADER_CODES, *RECORD_CODES, *LIFECYCLE_CODES)
     expected = {f"BRG-E{number}" for number in shipped} | set(LINK_CODES) | set(TEXT_CODES)
-    assert set(RULES) == expected
+    assert set(RULES) == expected | set(BASELINE_CODES)
 
 
 def test_the_link_rules_have_checks_of_their_own() -> None:
