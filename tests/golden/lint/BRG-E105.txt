@@ -1,0 +1,5 @@
+error BRG-E105 risks/R-0001-reused-passwords.yaml: Two files in this register carry one record ID, so a reference to it could mean either.
+  Fix: Give one of the records a new ID and update every reference to it.
+error BRG-E105 risks/R-0001-stolen-password.yaml: Two files in this register carry one record ID, so a reference to it could mean either.
+  Fix: Give one of the records a new ID and update every reference to it.
+2 errors, 0 warnings in 2 records checked

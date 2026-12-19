@@ -3,8 +3,12 @@
 from pathlib import Path
 
 import pytest
+from _git import clear, repo_with_history
 
-from bearing_register.lint.registry import Example
+from bearing_register.lint.baseline import BaselineOptions
+from bearing_register.lint.registry import Example, GitExample
+from bearing_register.lint.report import LintResult
+from bearing_register.lint.runner import lint
 
 GOLDEN = Path(__file__).parent / "golden" / "lint"
 
@@ -16,6 +20,20 @@ def write_register(root: Path, files: Example) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     return root
+
+
+def run_example(root: Path, example: Example) -> LintResult:
+    """Lint an example register under `root` (a tmp_path).
+
+    A `GitExample` first gets its repository, built by the test helper, and is linted against the
+    default branch; any other example is linted on its own, with no comparison.
+    """
+    if not isinstance(example, GitExample):
+        return lint(write_register(root, example))
+    repo_with_history(root, example.main, example.branch_from, example.trunk)
+    clear(root)  # the working tree is the example, not the commit HEAD was left on
+    write_register(root, example)
+    return lint(root, BaselineOptions(require=example.require))
 
 
 def check_golden(request: pytest.FixtureRequest, code: str, output: str) -> None:

@@ -56,6 +56,31 @@ RESERVED: Mapping[str, str] = MappingProxyType(
 )
 
 
+class GitExample(dict[str, str]):
+    """An example whose rule compares with the default branch, so it needs a git history.
+
+    The mapping is the working tree, as for any example. `main` holds the full file trees committed
+    in order on the branch named `trunk`. HEAD then sits on a branch `work` that starts after
+    commit number `branch_from` (None: HEAD stays on the trunk). `require` is
+    `--require-baseline`. The test helper builds the repository; nothing in `src/` does.
+    """
+
+    def __init__(
+        self,
+        files: Mapping[str, str],
+        *,
+        main: tuple[Mapping[str, str], ...] = (),
+        branch_from: int | None = None,
+        trunk: str = "main",
+        require: bool = False,
+    ) -> None:
+        super().__init__(files)
+        self.main = main
+        self.branch_from = branch_from
+        self.trunk = trunk
+        self.require = require
+
+
 @dataclass(frozen=True)
 class Variant:
     """The why sentence for one problem kind, and a failing example that gives that kind.

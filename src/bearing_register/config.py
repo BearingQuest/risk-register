@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from bearing_register.errors import ConfigError
@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="BRG_", extra="ignore", frozen=True)
 
     log_level: LogLevel = "INFO"
+    # Where `git.py` looks for git. The alias skips the BRG_ prefix: this is the PATH variable.
+    path: str = Field(default="/usr/bin:/bin", validation_alias="PATH")
 
 
 def load_settings() -> Settings:

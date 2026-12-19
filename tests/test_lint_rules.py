@@ -6,7 +6,7 @@ from pathlib import Path
 
 import _golden
 import pytest
-from _golden import check_golden, write_register
+from _golden import check_golden, run_example, write_register
 from _records import CANARY, FIXTURES
 
 from bearing_register.lint.examples import (
@@ -27,13 +27,13 @@ VARIANTS = [(code, kind) for code in CODES for kind in RULES[code].variants]
 
 @pytest.mark.parametrize("code", CODES)
 def test_the_passing_example_gives_no_finding_with_that_code(code: str, tmp_path: Path) -> None:
-    result = lint(write_register(tmp_path, RULES[code].passing))
+    result = run_example(tmp_path, RULES[code].passing)
     assert code not in {finding.code for finding in result.findings}
 
 
 @pytest.mark.parametrize("code", CODES)
 def test_the_failing_example_gives_exactly_that_code(code: str, tmp_path: Path) -> None:
-    result = lint(write_register(tmp_path, RULES[code].failing))
+    result = run_example(tmp_path, RULES[code].failing)
     assert {finding.code for finding in result.findings} == {code}
 
 
@@ -41,7 +41,7 @@ def test_the_failing_example_gives_exactly_that_code(code: str, tmp_path: Path) 
 def test_the_failing_output_matches_its_golden_file(
     code: str, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
-    result = lint(write_register(tmp_path, RULES[code].failing))
+    result = run_example(tmp_path, RULES[code].failing)
     check_golden(request, code, render(result))
 
 
@@ -49,7 +49,7 @@ def test_the_failing_output_matches_its_golden_file(
 def test_a_variants_failing_example_gives_that_code_and_kind(
     code: str, kind: str, tmp_path: Path
 ) -> None:
-    result = lint(write_register(tmp_path, RULES[code].variants[kind].failing))
+    result = run_example(tmp_path, RULES[code].variants[kind].failing)
     assert {(finding.code, finding.kind) for finding in result.findings} == {(code, kind)}
 
 
@@ -57,13 +57,13 @@ def test_a_variants_failing_example_gives_that_code_and_kind(
 def test_a_variants_failing_output_matches_its_golden_file(
     code: str, kind: str, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
-    result = lint(write_register(tmp_path, RULES[code].variants[kind].failing))
+    result = run_example(tmp_path, RULES[code].variants[kind].failing)
     check_golden(request, f"{code}.{kind}", render(result))
 
 
 def test_the_default_example_of_a_rule_with_variants_gives_no_kind(tmp_path: Path) -> None:
     for code in {code for code, _ in VARIANTS}:
-        result = lint(write_register(tmp_path, RULES[code].failing))
+        result = run_example(tmp_path, RULES[code].failing)
         assert {finding.kind for finding in result.findings} == {""}
 
 

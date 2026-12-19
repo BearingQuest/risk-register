@@ -4,19 +4,32 @@ import logging
 from pathlib import Path
 
 import typer
+from pydantic_core import PydanticCustomError
 
+from bearing_register.errors import InputError
+from bearing_register.lint.baseline import BaselineOptions
 from bearing_register.lint.report import render
 from bearing_register.lint.runner import exit_status, lint
+from bearing_register.schema.config import parse_branch
 
 log = logging.getLogger(__name__)
 
 
-def run(root: Path | None) -> int:
+def run(
+    root: Path | None, default_branch: str | None = None, require_baseline: bool = False
+) -> int:
     """Lint `root` (default: the current folder, never found by walking up). Returns the exit code.
 
-    Raises `RegisterFsError` when the register folder can't be opened.
+    The default branch is read through git and compared with. `default_branch` is the flag's
+    value; `require_baseline` makes an unreadable default branch an error, not a warning.
+
+    Raises `RegisterFsError` when the register folder can't be opened and `InputError` for a
+    branch name git would not accept.
     """
-    result = lint(root if root is not None else Path.cwd())
+    if default_branch is not None:
+        _check_branch(default_branch)
+    options = BaselineOptions(default_branch, require_baseline)
+    result = lint(root if root is not None else Path.cwd(), options)
     typer.echo(render(result))
     status = exit_status(result)
     log.debug(
@@ -30,3 +43,10 @@ def run(root: Path | None) -> int:
         },
     )
     return status
+
+
+def _check_branch(name: str) -> None:
+    try:
+        parse_branch(name)
+    except PydanticCustomError:
+        raise InputError("--default-branch is not a branch name brg can pass to git") from None

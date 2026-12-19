@@ -4,7 +4,7 @@ import difflib
 
 import typer
 
-from bearing_register.lint.registry import RESERVED, RULES, Example, Rule
+from bearing_register.lint.registry import RESERVED, RULES, Example, GitExample, Rule
 
 # Examples are what the R94 test runs, so they are whole files; long ones are cut on screen.
 SHOWN_CHARS = 600
@@ -16,8 +16,31 @@ def normalize(text: str) -> str:
     return code if code.startswith("BRG-") else f"BRG-{code}"
 
 
+def _history(example: GitExample) -> list[str]:
+    """The commits on the default branch, then where HEAD branches off, for an example whose rule
+    compares with the default branch."""
+    lines = ["  History:"]
+    for number, tree in enumerate(example.main, start=1):
+        names = ", ".join(path for path in tree if path != "bearing.yaml") or "no record files"
+        lines.append(f"    {number}. {example.trunk}: {names}")
+    if not example.main:
+        lines.append("    no commits")
+    elif example.branch_from is None:
+        lines.append(f"    HEAD is on {example.trunk}")
+    else:
+        lines.append(
+            f"    HEAD is on a branch cut from commit {example.branch_from + 1} of {example.trunk}"
+        )
+    if example.require:
+        lines.append("    run with --require-baseline")
+    return lines
+
+
 def _example(label: str, files: Example) -> list[str]:
     lines = [f"{label} example:"]
+    if isinstance(files, GitExample):
+        lines.extend(_history(files))
+        lines.append("  Working tree:")
     for path, text in files.items():
         shown = text if len(text) <= SHOWN_CHARS else f"{text[:SHOWN_CHARS]}... (cut for display)\n"
         lines.append(f"  {path}")

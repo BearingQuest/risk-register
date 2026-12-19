@@ -25,6 +25,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 from pydantic_core import ErrorDetails
 
+from bearing_register.core.baseline import Baseline
 from bearing_register.core.ids import RecordId, RecordType, parse_id
 from bearing_register.core.slug import parse_record_filename
 from bearing_register.errors import InputError, RecordFileError, RegisterFsError
@@ -185,7 +186,8 @@ class RegisterLoad:
     `file_ids` holds the ID in the file name of every scanned record file whose name parses,
     loaded or not: the record is there even when its file is broken.
     `trees` holds every file whose YAML parsed, record or config, loaded or not; `names` holds
-    the path of every record file scanned, whatever its name.
+    the path of every record file scanned, whatever its name. `baseline` is the default branch's
+    record IDs, which `lint` adds after loading; it is `None` when no comparison was asked for.
     """
 
     records: tuple[LoadedRecord, ...]
@@ -197,6 +199,7 @@ class RegisterLoad:
     file_ids: frozenset[RecordId] = frozenset()
     trees: tuple[ParsedFile, ...] = ()
     names: tuple[str, ...] = ()
+    baseline: Baseline | None = None
 
 
 _FOLDER_ORDER = {record_type.folder: index for index, record_type in enumerate(RecordType)}

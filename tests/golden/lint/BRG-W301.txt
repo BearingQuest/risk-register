@@ -1,0 +1,3 @@
+warning BRG-W301 this branch: The default branch could not be read, so the check for reused IDs (BRG-E106) and the check for deleted records (BRG-E310) did not run.
+  Fix: Make the default branch's full history available, or name it with `--default-branch`, then run lint again.
+0 errors, 1 warning in 1 record checked

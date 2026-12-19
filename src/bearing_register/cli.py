@@ -78,9 +78,23 @@ def lint(
         Path | None,
         typer.Option(help="The register folder. Default: the current folder (never searched for)."),
     ] = None,
+    default_branch: Annotated[
+        str | None,
+        typer.Option(
+            help="The default branch to compare with. Default: the remote's HEAD, then the "
+            "default_branch in bearing.yaml."
+        ),
+    ] = None,
+    require_baseline: Annotated[
+        bool,
+        typer.Option(
+            "--require-baseline",
+            help="Fail, not warn, when the default branch can't be read.",
+        ),
+    ] = False,
 ) -> None:
     """Check the register: schema, file names and rules. Exit 1 if any error is found."""
-    _run("lint", lambda: lint_command.run(root))
+    _run("lint", lambda: lint_command.run(root, default_branch, require_baseline))
 
 
 @app.command()
