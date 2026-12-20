@@ -296,6 +296,49 @@ def test_a_detached_head_is_not_on_a_branch(repo: Path) -> None:
     assert not git.on_a_branch(repo)
 
 
+def test_the_current_branch_is_the_name_after_refs_heads(repo: Path) -> None:
+    assert git.current_branch(repo) == "main"
+    run(["git", "checkout", "--quiet", "-b", "feat/new-risk"], cwd=repo, check=True)
+    assert git.current_branch(repo) == "feat/new-risk"
+
+
+def test_an_unborn_branch_has_a_name(tmp_path: Path) -> None:
+    assert git.current_branch(init_repo(tmp_path / "fresh", "feat")) == "feat"
+
+
+def test_a_detached_head_a_missing_folder_and_a_plain_folder_have_no_current_branch(
+    repo: Path, tmp_path: Path
+) -> None:
+    run(["git", "checkout", "--quiet", "--detach"], cwd=repo, check=True)
+    assert git.current_branch(repo) is None
+    assert git.current_branch(tmp_path / "missing") is None
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert git.current_branch(plain) is None
+
+
+@pytest.mark.parametrize("name", ["a..b", "x.lock", "a//b", "-x", "a b"])
+def test_a_branch_name_brg_would_not_accept_is_not_returned(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(git, "_git", lambda args, cwd, stdin=None: f"refs/heads/{name}\n".encode())
+    assert git.current_branch(repo) is None
+
+
+def test_a_ref_outside_refs_heads_is_not_a_current_branch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(git, "_git", lambda args, cwd, stdin=None: b"refs/remotes/origin/main\n")
+    assert git.current_branch(repo) is None
+
+
+def test_the_current_branch_check_runs_only_symbolic_ref_on_head(
+    repo: Path, calls: list[Call]
+) -> None:
+    git.current_branch(repo)
+    assert [args[3:] for args, _ in calls] == [["symbolic-ref", "--quiet", "HEAD"]]
+
+
 def test_missing_git_and_a_timeout_and_a_crash_give_no_answer(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

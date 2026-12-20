@@ -37,11 +37,14 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     (the allow-list's path patterns, matched name by name, bounded work) and `binary.py` (a NUL byte
     in the first 8,000 bytes) and `roles.py` (what `brg init` offers and writes: the nine roles it
     lists, the starting approvers, name lists, and the CODEOWNERS text from owners it is given; no
-    I/O, no schema)
+    I/O, no schema) and `triage.py` (what `brg new` asks and how it words a choice: the menu, the
+    gap check on the first words of a title, whole words and case-insensitive, and the likelihood and
+    impact choice lines; `Decimal` only, no I/O)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
-    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path;
+    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path (`has_config(name)` only says whether
+    one is there, and never raises on a symlink);
     the writers (`create_record`, `replace_record`, `create_config`) take only an `Emitted`, and
     `create_scaffold_file` only a `Rendered`; each refuses anything else before a file is opened.
     `create_new_register` is what `brg init` calls: everything checked in memory, `require_free_targets`
@@ -56,7 +59,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     system or global config); a failed call returns `None`; it never writes. `cat-file` runs only as
     `--batch-check` and `--batch`, on object IDs from `ls-tree`, through `read_blobs`: sizes first,
     nothing over the limit read whole, a head read and the rest thrown away in chunks;
-    `is_worktree_top` (`rev-parse --show-toplevel`) is what `brg init` asks
+    `is_worktree_top` (`rev-parse --show-toplevel`) is what `brg init` asks, and `current_branch`
+    (`symbolic-ref --quiet HEAD`: the name, or `None` when detached) is what `brg new` asks (R29)
   - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
     `RecordModel` base, `PlainStr`, `plain_tree`, `DecimalText`, `LinkText` (a shape check only: `core/links.py` and the link
     rules judge a link), the field helpers `required` and `optional`), `taxonomy.py` (the 14
@@ -116,7 +120,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
     `baseline.py` (reads the default branch through `git.py` into a `Baseline`: `BaselineOptions`,
     `resolve`; the default branch is the `--default-branch` flag, then `refs/remotes/origin/HEAD`,
-    then `default_branch` in bearing.yaml, last because a pull request can edit it),
+    then `default_branch` in bearing.yaml, last because a pull request can edit it;
+    `default_branch_name` gives the same choice as a name, derived from the same order, for R29),
     `content.py` (what the default branch's records say and which tracked files are binary, from one
     `read_blobs` read; `read_facts` loads a blob like a working-tree file and a blob that fails is
     left out; the settings that loosen a check (`binary_allow`, `evidence_domains`,
@@ -137,14 +142,19 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     always passes them; `exit_status`: 1 only when an error exists); `registry.py`'s `GitExample` is an
     example that carries a git history for the rules that compare with the default branch (`brg explain`
     prints it as a short "History:" list before the files)
-  - `commands/` - `lint.py`, `explain.py`, `evidence.py` and `init.py`: what `brg lint`, `brg explain`,
-    `brg evidence hash` and `brg init` do (`init.py`: refuse unless the folder is the top of a git
+  - `commands/` - `lint.py`, `explain.py`, `evidence.py`, `init.py`, `new.py` and `guard.py`: what
+    `brg lint`, `brg explain`, `brg evidence hash`, `brg init` and `brg new` do (`guard.py`:
+    `require_bearing`, the refusal of a folder with no `bearing.yaml` that `lint` and `new` share,
+    and `check_default_branch`; `new.py`: refuse a missing or bad config file and any place but a
+    branch that is not the default branch (R29), ask the menu and the five answers of a risk,
+    write once through `create_record` after the last answer, print the path, status and next step
+    (R27); `today` is an argument, read from the clock only in `cli.py`; `init.py`: refuse unless the folder is the top of a git
     working tree and no target exists, ask, build every file in memory, write through
     `create_new_register`; nothing is committed, pushed or fetched), called from `cli.py`; `evidence.py`'s `sha256_hex` is the one function
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
     first and refuse anything but a regular file, then open with `O_NONBLOCK`, then fstat and refuse
     if it is not the same file; a symlink the user names is followed)
-  - `cli.py` - the Typer app (`init`, `lint`, `explain`, `evidence hash`); the only place typed errors become
+  - `cli.py` - the Typer app (`init`, `new`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged
@@ -217,6 +227,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `run_example` lints an example, building the repository first for a `GitExample`;
     `conftest.py` adds `--update-golden`
   - `_records.py` - helpers the record tests share
+  - `_init_answers.py` - `script`, `role_answers` and `EDGES`: the answers of one scripted `brg init`,
+    for the tests that set a register up through it (`test_init.py`, `test_new.py`)
   - `_emitted.py` - `forge_emitted_for_tests`: an `Emitted` that `emit` did not make, for tests of
     the writers only
   - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
@@ -247,6 +259,13 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     each existing target refused before a question, a target that appears later, the repository-top
     refusal, the sample stub, exit codes 0, 1, 2 and 130, no git command that writes, no answer in any
     output or log)
+  - `test_triage.py`, `test_new.py` - the menu and the gap check (every opening, whole words, no
+    match inside a word), the choice lines (exact text, no float, trailing zeros), and `brg new` end
+    to end: each refusal before a question (no `bearing.yaml`, a missing or bad config file, not a
+    repository, detached HEAD, the default branch by flag, remote HEAD and `bearing.yaml`, an
+    unnameable default branch), the stubs (exit 1), the written file, the IDs (tree, tip, merge-base),
+    nothing written before the last answer or on Ctrl-C, the warnings, a canary in no output or log,
+    the exit codes 0, 1, 2 and 130, and `brg init` then `brg new` then `brg lint` on a feature branch
   - `test_project_config.py` - `pyproject.toml` guardrails
   - `test_claude_settings.py` - `.claude/settings.json` keeps every deny, ask, Read() and Edit()
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and
@@ -344,6 +363,9 @@ the version CI pins:
   deploy or `infra/`, say in the plan that a baseline re-audit is due and name the controls
   that start to apply. The owner decides when to run it.
 - Handle typed errors at the CLI boundary; users see a plain message, not a stack trace.
+- `brg new` (and `brg edit` and `brg renumber` when they land) never write on the default branch or
+  on a detached HEAD, and refuse before the first question without naming the branch (R29). `brg
+  lint` and `brg new` refuse a folder with no `bearing.yaml`.
 - Pin every dependency exactly, to the newest release at least 7 days old, and add
   a row to `docs/decisions.md` for each tool or library you add.
 - Keep exclude-newer as the first key under [tool.uv]; never remove or loosen it to get a

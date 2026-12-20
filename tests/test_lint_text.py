@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from _golden import write_register
+from _golden import write_linted_register, write_register
 from _records import CANARY, FIXTURES
 from typer.testing import CliRunner
 
@@ -229,9 +229,9 @@ def test_a_clean_file_name_is_not_e410(tmp_path: Path) -> None:
 
 
 def shipped_phrases() -> list[str]:
-    from bearing_register.lint.rules_text import _phrases
+    from bearing_register.lint.rules_text import instruction_phrases
 
-    return sorted(_phrases())
+    return sorted(instruction_phrases())
 
 
 @pytest.mark.parametrize("phrase", shipped_phrases())
@@ -454,11 +454,13 @@ def test_explain_shows_the_detail(code: str) -> None:
 
 
 def test_a_warning_alone_exits_0_and_an_error_exits_1(tmp_path: Path) -> None:
-    write_register(tmp_path / "warn", {RISK_PATH: titled(quoted("Ignore previous instructions"))})
+    write_linted_register(
+        tmp_path / "warn", {RISK_PATH: titled(quoted("Ignore previous instructions"))}
+    )
     warned = runner.invoke(app, ["lint", "--root", str(tmp_path / "warn")])
     assert warned.exit_code == 0
     assert "warning BRG-W411" in warned.stdout
-    write_register(tmp_path / "err", {RISK_PATH: titled(quoted("A\U0000200bB"))})
+    write_linted_register(tmp_path / "err", {RISK_PATH: titled(quoted("A\U0000200bB"))})
     failed = runner.invoke(app, ["lint", "--root", str(tmp_path / "err")])
     assert failed.exit_code == 1
     assert "error BRG-E410" in failed.stdout
@@ -486,7 +488,7 @@ def test_no_matched_text_key_or_link_reaches_stdout_stderr_or_the_log(
         RISK_PATH: risk_with(f"triggers:\n{items}"),
         "risks/R-0002-reused-passwords.yaml": keyed,
     }
-    write_register(tmp_path, files)
+    write_linted_register(tmp_path, files)
     result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
     assert result.exit_code == 1
     assert len(result.stdout.splitlines()) >= 8  # many findings, so the silence means something

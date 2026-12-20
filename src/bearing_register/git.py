@@ -38,7 +38,8 @@ FSMONITOR_OFF = ("-c", "core.fsmonitor=false")
 HEAD = "HEAD"
 BEARING = "bearing.yaml"
 REMOTE_HEAD = "refs/remotes/origin/HEAD"
-_REF_PREFIXES = ("refs/heads/", "refs/remotes/")
+_HEADS = "refs/heads/"
+_REF_PREFIXES = (_HEADS, "refs/remotes/")
 _HEADER_LIMIT = 200  # the longest `<oid> blob <size>` line there can be, with room to spare
 _CHUNK = 64 * 1024
 _MAX_SIZE_DIGITS = 15
@@ -134,6 +135,21 @@ def has_commits(root: Path) -> bool:
 def on_a_branch(root: Path) -> bool:
     """Whether HEAD is a branch (an unborn one, when there are no commits), not detached."""
     return _git(["symbolic-ref", "--quiet", HEAD], root) is not None
+
+
+def current_branch(root: Path) -> str | None:
+    """The name of the branch HEAD is on, or None when HEAD is detached, the folder is not a
+    repository or the name is not one brg accepts (an unborn branch has a name)."""
+    output = _git(["symbolic-ref", "--quiet", HEAD], root)
+    if output is None:
+        return None
+    ref = output.decode("utf-8", "replace").strip()
+    if not ref.startswith(_HEADS):
+        return None
+    try:
+        return parse_branch(ref.removeprefix(_HEADS))
+    except PydanticCustomError:
+        return None
 
 
 def remote_head(root: Path) -> str | None:

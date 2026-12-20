@@ -203,6 +203,14 @@ class RegisterFs:
         finally:
             os.close(folder)
 
+    def has_config(self, name: str) -> bool:
+        """Whether one config file's name is there at the register root, whatever it is (a symlink
+        counts: reading it is refused, and that is `read_config`'s to say). `name` must be in
+        `CONFIG_FILES`."""
+        if name not in CONFIG_FILES:
+            raise InputError("that isn't a config file name")
+        return self._exists(name)
+
     def read_config(self, name: str) -> bytes | None:
         """The bytes of one config file at the register root, or None if there isn't one.
 

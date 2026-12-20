@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from _golden import write_register
+from _golden import write_linted_register, write_register
 from _records import CANARY, FIXTURES
 from typer.testing import CliRunner
 
@@ -232,7 +232,7 @@ def test_a_register_with_only_warnings_exits_0_and_counts_them(tmp_path: Path) -
 
 @pytest.mark.usefixtures("readable_default_branch")
 def test_a_warning_beside_an_error_still_exits_1(tmp_path: Path) -> None:
-    write_register(tmp_path, linking("http://xn--e1afmkfd.com/x"))
+    write_linted_register(tmp_path, linking("http://xn--e1afmkfd.com/x"))
     result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
     assert result.exit_code == 1
     assert result.stdout.splitlines()[-1] == "1 error, 1 warning in 1 record checked"
