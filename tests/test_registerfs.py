@@ -4,11 +4,15 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from _emitted import forge_emitted_for_tests
+from _records import fixture_text, reload
 
 from bearing_register import registerfs
 from bearing_register.core.ids import RecordType
 from bearing_register.errors import InputError, RecordExistsError, RegisterFsError
 from bearing_register.registerfs import Entry, RegisterFs
+from bearing_register.schema.risk import Risk
+from bearing_register.yamlio.emitter import emit
 from bearing_register.yamlio.loader import MAX_BYTES
 
 RISK = RecordType.RISK
@@ -45,16 +49,19 @@ def leftovers(root: Path) -> list[str]:
 
 
 def test_create_then_read_round_trips(fs: RegisterFs, root: Path) -> None:
-    name = fs.create_record(RISK, "R-0001", "first", b"id: R-0001\n")
+    risk = reload(Risk, fixture_text("minimal", RISK).encode())
+    written = emit(risk)
+    name = fs.create_record(RISK, "R-0001", "first", written)
     assert name == NAME
-    assert (root / "risks" / NAME).read_bytes() == b"id: R-0001\n"
-    assert fs.read_record(RISK, NAME) == b"id: R-0001\n"
+    assert (root / "risks" / NAME).read_bytes() == written.content
+    assert fs.read_record(RISK, NAME) == written.content
+    assert reload(Risk, fs.read_record(RISK, NAME)) == risk
     assert stat.S_ISREG((root / "risks" / NAME).lstat().st_mode)
 
 
 def test_create_makes_a_missing_folder(fs: RegisterFs, root: Path) -> None:
     assert not (root / "findings").exists()
-    fs.create_record(RecordType.FINDING, "F-0001", "scan", b"x: 1\n")
+    fs.create_record(RecordType.FINDING, "F-0001", "scan", forge_emitted_for_tests(b"x: 1\n"))
     assert (root / "findings" / "F-0001-scan.yaml").is_file()
 
 
@@ -63,7 +70,7 @@ def test_create_over_an_existing_file_fails_and_keeps_the_content(
 ) -> None:
     put(root, NAME, b"original")
     with pytest.raises(RecordExistsError):
-        fs.create_record(RISK, "R-0001", "first", b"new")
+        fs.create_record(RISK, "R-0001", "first", forge_emitted_for_tests(b"new"))
     assert (root / "risks" / NAME).read_bytes() == b"original"
 
 
@@ -74,7 +81,7 @@ def test_exclusive_create_alone_refuses_an_existing_name(
     monkeypatch.setattr(RegisterFs, "_id_taken", staticmethod(lambda folder, id_text: False))
     put(root, NAME, b"original")
     with pytest.raises(RecordExistsError):
-        fs.create_record(RISK, "R-0001", "first", b"new")
+        fs.create_record(RISK, "R-0001", "first", forge_emitted_for_tests(b"new"))
     assert (root / "risks" / NAME).read_bytes() == b"original"
 
 
@@ -83,26 +90,26 @@ def test_create_refuses_an_id_that_already_has_a_file_under_another_slug(
 ) -> None:
     put(root, "R-0001-other-slug.yaml", b"original")
     with pytest.raises(RecordExistsError):
-        fs.create_record(RISK, "R-0001", "first", b"new")
+        fs.create_record(RISK, "R-0001", "first", forge_emitted_for_tests(b"new"))
     assert leftovers(root) == ["R-0001-other-slug.yaml"]
 
 
 def test_create_checks_its_arguments_before_touching_disk(fs: RegisterFs, root: Path) -> None:
     for id_text, slug in [("I-0001", "x"), ("R-0001", "../x"), ("R-0001", "Up"), ("R-0001", "")]:
         with pytest.raises(InputError):
-            fs.create_record(RISK, id_text, slug, b"x")
+            fs.create_record(RISK, id_text, slug, forge_emitted_for_tests(b"x"))
     with pytest.raises(InputError):
-        fs.create_record(RISK, "R-0001", "a" * 41, b"x")
+        fs.create_record(RISK, "R-0001", "a" * 41, forge_emitted_for_tests(b"x"))
     with pytest.raises(InputError):
-        fs.create_record(RISK, "R-0000", "x", b"x")
+        fs.create_record(RISK, "R-0000", "x", forge_emitted_for_tests(b"x"))
     assert not (root / "risks").exists()
 
 
 def test_create_refuses_data_the_loader_would_refuse(fs: RegisterFs, root: Path) -> None:
     with pytest.raises(RegisterFsError, match="larger than"):
-        fs.create_record(RISK, "R-0001", "x", b"x" * (MAX_BYTES + 1))
+        fs.create_record(RISK, "R-0001", "x", forge_emitted_for_tests(b"x" * (MAX_BYTES + 1)))
     assert not (root / "risks").exists()
-    fs.create_record(RISK, "R-0001", "x", b"x" * MAX_BYTES)
+    fs.create_record(RISK, "R-0001", "x", forge_emitted_for_tests(b"x" * MAX_BYTES))
 
 
 def test_a_failed_create_write_removes_the_half_written_file(
@@ -113,7 +120,7 @@ def test_a_failed_create_write_removes_the_half_written_file(
 
     monkeypatch.setattr(registerfs, "_sync", broken)
     with pytest.raises(RegisterFsError, match="couldn't be written"):
-        fs.create_record(RISK, "R-0001", "first", b"data")
+        fs.create_record(RISK, "R-0001", "first", forge_emitted_for_tests(b"data"))
     assert leftovers(root) == []
 
 
@@ -130,8 +137,8 @@ def test_a_symlinked_record_folder_is_refused_everywhere(
     for action in (
         lambda: fs.read_record(RISK, NAME),
         lambda: fs.scan(RISK),
-        lambda: fs.create_record(RISK, "R-0002", "second", b"x"),
-        lambda: fs.replace_record(RISK, NAME, b"x"),
+        lambda: fs.create_record(RISK, "R-0002", "second", forge_emitted_for_tests(b"x")),
+        lambda: fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"x")),
     ):
         with pytest.raises(RegisterFsError) as caught:
             action()
@@ -233,14 +240,14 @@ def test_a_name_with_a_path_in_it_is_refused_before_any_io(
         with pytest.raises(InputError):
             fs.read_record(RISK, name)
         with pytest.raises(InputError):
-            fs.replace_record(RISK, name, b"x")
+            fs.replace_record(RISK, name, forge_emitted_for_tests(b"x"))
 
 
 def test_a_name_whose_id_belongs_to_another_folder_is_refused(fs: RegisterFs) -> None:
     with pytest.raises(InputError, match="match its folder"):
         fs.read_record(RISK, "I-0001-x.yaml")
     with pytest.raises(InputError, match="match its folder"):
-        fs.replace_record(RISK, "I-0001-x.yaml", b"x")
+        fs.replace_record(RISK, "I-0001-x.yaml", forge_emitted_for_tests(b"x"))
 
 
 def test_reading_a_missing_record_or_folder_is_an_error(fs: RegisterFs, root: Path) -> None:
@@ -256,24 +263,27 @@ def test_reading_a_missing_record_or_folder_is_an_error(fs: RegisterFs, root: Pa
 
 def test_replace_swaps_the_content_and_leaves_no_temp_file(fs: RegisterFs, root: Path) -> None:
     put(root, NAME, b"old")
-    fs.replace_record(RISK, NAME, b"new")
-    assert fs.read_record(RISK, NAME) == b"new"
+    risk = reload(Risk, fixture_text("full", RISK).encode())
+    written = emit(risk)
+    fs.replace_record(RISK, NAME, written)
+    assert fs.read_record(RISK, NAME) == written.content
+    assert reload(Risk, fs.read_record(RISK, NAME)) == risk
     assert leftovers(root) == [NAME]
 
 
 def test_replace_needs_an_existing_record(fs: RegisterFs, root: Path) -> None:
     with pytest.raises(RegisterFsError, match="doesn't exist"):
-        fs.replace_record(RISK, NAME, b"new")
+        fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"new"))
     put(root, "R-0002-other.yaml")
     with pytest.raises(RegisterFsError, match="doesn't exist"):
-        fs.replace_record(RISK, NAME, b"new")
+        fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"new"))
     assert leftovers(root) == ["R-0002-other.yaml"]
 
 
 def test_replace_refuses_data_the_loader_would_refuse(fs: RegisterFs, root: Path) -> None:
     put(root, NAME, b"old")
     with pytest.raises(RegisterFsError, match="larger than"):
-        fs.replace_record(RISK, NAME, b"x" * (MAX_BYTES + 1))
+        fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"x" * (MAX_BYTES + 1)))
     assert (root / "risks" / NAME).read_bytes() == b"old"
 
 
@@ -287,7 +297,7 @@ def test_a_failed_temp_write_leaves_no_temp_file_and_the_old_content(
 
     monkeypatch.setattr(registerfs, "_sync", broken)
     with pytest.raises(RegisterFsError, match="can't be replaced"):
-        fs.replace_record(RISK, NAME, b"new")
+        fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"new"))
     assert leftovers(root) == [NAME]
     assert (root / "risks" / NAME).read_bytes() == b"old"
 
@@ -295,7 +305,7 @@ def test_a_failed_temp_write_leaves_no_temp_file_and_the_old_content(
 def test_a_failed_rename_leaves_no_temp_file(fs: RegisterFs, root: Path) -> None:
     (root / "risks" / NAME).mkdir(parents=True)  # a directory can't be replaced by a file
     with pytest.raises(RegisterFsError, match="can't be replaced"):
-        fs.replace_record(RISK, NAME, b"new")
+        fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"new"))
     assert leftovers(root) == [NAME]
 
 
@@ -309,7 +319,7 @@ def test_an_interrupt_during_replace_also_removes_the_temp_file(
 
     monkeypatch.setattr(registerfs, "_sync", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        fs.replace_record(RISK, NAME, b"new")
+        fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"new"))
     assert leftovers(root) == [NAME]
 
 
@@ -320,7 +330,7 @@ def test_replace_over_a_symlink_replaces_the_link_and_leaves_its_target_alone(
     target.write_bytes(b"target")
     (root / "risks").mkdir()
     (root / "risks" / NAME).symlink_to(target)
-    fs.replace_record(RISK, NAME, b"new")
+    fs.replace_record(RISK, NAME, forge_emitted_for_tests(b"new"))
     assert not (root / "risks" / NAME).is_symlink()
     assert (root / "risks" / NAME).read_bytes() == b"new"
     assert target.read_bytes() == b"target"
@@ -363,7 +373,7 @@ def test_the_root_stays_anchored_if_its_path_is_swapped_after_opening(
         decoy.mkdir()
         put(decoy, NAME, b"decoy")
         assert fs.read_record(RISK, NAME) == b"original"
-        fs.create_record(RISK, "R-0002", "new", b"x")
+        fs.create_record(RISK, "R-0002", "new", forge_emitted_for_tests(b"x"))
     assert (tmp_path / "moved" / "risks" / "R-0002-new.yaml").is_file()
     assert leftovers(decoy) == [NAME]
 
@@ -501,3 +511,48 @@ def test_an_oversized_config_file_is_refused_before_any_byte_is_read(
     monkeypatch.setattr(registerfs.os, "read", no_reads)
     with pytest.raises(RegisterFsError, match="larger than"):
         fs.read_config("bearing.yaml")
+
+
+# -- only the emitter's output is written ---------------------------------------------------
+
+
+def tree_of(root: Path) -> list[tuple[str, bytes | None]]:
+    return sorted(
+        (str(path.relative_to(root)), path.read_bytes() if path.is_file() else None)
+        for path in root.rglob("*")
+    )
+
+
+NOT_EMITTED = [b"id: R-0001\n", bytearray(b"id: R-0001\n"), "id: R-0001\n", memoryview(b"x"), None]
+
+
+@pytest.mark.parametrize("data", NOT_EMITTED, ids=lambda data: type(data).__name__)
+def test_create_refuses_anything_but_emitted_and_creates_nothing(
+    fs: RegisterFs, root: Path, data: object
+) -> None:
+    before = tree_of(root)
+    with pytest.raises(InputError, match="only from the emitter"):
+        fs.create_record(RISK, "R-0001", "first", data)  # type: ignore[arg-type]
+    assert tree_of(root) == before
+    assert not (root / "risks").exists()
+
+
+@pytest.mark.parametrize("data", NOT_EMITTED, ids=lambda data: type(data).__name__)
+def test_replace_refuses_anything_but_emitted_and_changes_nothing(
+    fs: RegisterFs, root: Path, data: object
+) -> None:
+    put(root, NAME, b"original")
+    before = tree_of(root)
+    with pytest.raises(InputError, match="only from the emitter"):
+        fs.replace_record(RISK, NAME, data)  # type: ignore[arg-type]
+    assert tree_of(root) == before
+
+
+def test_the_refusal_comes_before_the_name_and_the_folder_are_looked_at(
+    fs: RegisterFs, root: Path
+) -> None:
+    with pytest.raises(InputError, match="only from the emitter"):
+        fs.create_record(RISK, "not-an-id", "BAD SLUG", b"x")  # type: ignore[arg-type]
+    with pytest.raises(InputError, match="only from the emitter"):
+        fs.replace_record(RISK, "not-a-name", b"x")  # type: ignore[arg-type]
+    assert tree_of(root) == []

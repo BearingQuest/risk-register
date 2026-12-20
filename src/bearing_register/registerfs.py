@@ -25,6 +25,7 @@ from typing import Literal, Self
 from bearing_register.core.ids import RecordType, parse_id
 from bearing_register.core.slug import EXTENSION, SLUG_MAX, SLUG_PATTERN, parse_record_filename
 from bearing_register.errors import InputError, RecordExistsError, RegisterFsError
+from bearing_register.yamlio.emitter import Emitted
 from bearing_register.yamlio.loader import MAX_BYTES
 
 UNSAFE_FILE = "BRG-E004"
@@ -48,6 +49,14 @@ EntryKind = Literal["regular", "symlink", "directory", "other"]
 class Entry:
     name: str
     kind: EntryKind
+
+
+def _require_emitted(data: object) -> Emitted:
+    """Refuse anything `emit` didn't make, before any file or folder is touched. The writers are
+    typed `Emitted`, so mypy catches a caller that passes bytes; this covers untyped callers."""
+    if not isinstance(data, Emitted):
+        raise InputError("a register file is written only from the emitter's output")
+    return data
 
 
 def _sync(fd: int) -> None:
@@ -227,15 +236,16 @@ class RegisterFs:
 
     # -- writing -----------------------------------------------------------------------
 
-    def create_record(self, record_type: RecordType, id_text: str, slug: str, data: bytes) -> str:
+    def create_record(self, record_type: RecordType, id_text: str, slug: str, data: Emitted) -> str:
         """Create R-0042-slug.yaml, failing if the ID already has a file. Returns its name."""
+        content = _require_emitted(data).content
         if parse_id(id_text).prefix != record_type.prefix:
             raise InputError("the ID of a record must match its folder")
         if len(slug) > SLUG_MAX or not SLUG_PATTERN.fullmatch(slug):
             raise InputError("a slug is lower-case letters, digits and hyphens, at most 40 long")
         filename = f"{id_text}-{slug}{EXTENSION}"
         path = f"{record_type.folder}/{filename}"
-        if len(data) > MAX_BYTES:
+        if len(content) > MAX_BYTES:
             raise RegisterFsError(path, f"would be larger than {MAX_BYTES // 1024} KiB")
         folder = self._open_folder(record_type, create=True)
         try:
@@ -248,7 +258,7 @@ class RegisterFs:
             except OSError:
                 raise RegisterFsError(path, "can't be created") from None
             try:
-                _write_all(fd, data)
+                _write_all(fd, content)
                 _sync(fd)
             except OSError:
                 _unlink_quietly(folder, filename)
@@ -265,11 +275,12 @@ class RegisterFs:
         with os.scandir(folder) as entries:
             return any(entry.name.startswith(f"{id_text}-") for entry in entries)
 
-    def replace_record(self, record_type: RecordType, filename: str, data: bytes) -> None:
+    def replace_record(self, record_type: RecordType, filename: str, data: Emitted) -> None:
         """Replace an existing record file atomically. A symlink there is replaced, not followed."""
+        content = _require_emitted(data).content
         _check_name(record_type, filename)
         path = f"{record_type.folder}/{filename}"
-        if len(data) > MAX_BYTES:
+        if len(content) > MAX_BYTES:
             raise RegisterFsError(path, f"would be larger than {MAX_BYTES // 1024} KiB")
         try:
             folder = self._open_folder(record_type)
@@ -287,7 +298,7 @@ class RegisterFs:
                 raise RegisterFsError(path, "can't be replaced") from None
             try:
                 try:
-                    _write_all(fd, data)
+                    _write_all(fd, content)
                     _sync(fd)
                 finally:
                     os.close(fd)

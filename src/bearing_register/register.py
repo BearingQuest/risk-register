@@ -63,6 +63,32 @@ CONFIG_KEYED: dict[str, frozenset[str]] = {
     "appetite.yaml": frozenset({"categories"}),
 }
 
+
+@dataclass(frozen=True)
+class Parsed[M: BaseModel]:
+    """One file's bytes after the strict loader and its model: the node tree (kept even when the
+    model refuses the file, for lines and E410) and the model or the refusal."""
+
+    root: Mapping
+    result: M | ValidationError
+
+
+def parse_file[M: BaseModel](
+    model: type[M], data: bytes, context: dict[str, Any] | None = None
+) -> Parsed[M]:
+    """The one path from a file's bytes to its model, for records and config files alike.
+
+    Raises `RecordFileError` when the YAML itself is refused. A model's refusal is returned, not
+    raised, because the caller still needs the tree. `load_register` and the emitter's round-trip
+    tests both come through here, so a test can't pass on a path the register doesn't use.
+    """
+    root = load_mapping(data)
+    try:
+        return Parsed(root, model.model_validate(plain_tree(root), context=context))
+    except ValidationError as error:
+        return Parsed(root, error)
+
+
 EXTRA_FIELD = "BRG-E102"
 # BRG-E103: the file name is malformed or its ID prefix doesn't match the folder
 # (docs/decisions.md, field-names row)
@@ -332,20 +358,18 @@ def _load_config[M: BaseModel](
     if data is None:
         return None, []
     try:
-        root = load_mapping(data)
+        parsed = parse_file(model, data, context)
     except RecordFileError as error:
         return None, [_file_problem(error.code, name, error.line, str(error))]
-    try:
-        loaded = model.model_validate(plain_tree(root), context=context)
-    except ValidationError as error:
-        trees.append(ParsedFile(name, root, False))
+    if isinstance(parsed.result, ValidationError):
+        trees.append(ParsedFile(name, parsed.root, False))
         found = [
-            _problem(name, root, detail, config=True, keyed=keyed or frozenset())
-            for detail in error.errors(include_url=False)
+            _problem(name, parsed.root, detail, config=True, keyed=keyed or frozenset())
+            for detail in parsed.result.errors(include_url=False)
         ]
         return None, sorted(found, key=lambda problem: (problem.line or 0, problem.code))
-    trees.append(ParsedFile(name, root, True))
-    return loaded, []
+    trees.append(ParsedFile(name, parsed.root, True))
+    return parsed.result, []
 
 
 _FILE_MESSAGES = {
@@ -367,16 +391,17 @@ def _validate(
     trees: list[ParsedFile],
 ) -> LoadedRecord | list[Problem]:
     try:
-        root = load_mapping(data)
+        parsed = parse_file(MODELS[record_type], data, context)
     except RecordFileError as error:
         return [_file_problem(error.code, path, error.line, str(error))]
-    try:
-        record = MODELS[record_type].model_validate(plain_tree(root), context=context)
-    except ValidationError as error:
-        trees.append(ParsedFile(path, root, False))
-        return [_problem(path, root, detail) for detail in error.errors(include_url=False)]
-    trees.append(ParsedFile(path, root, True))
-    return LoadedRecord(record_type, path, record, root)
+    if isinstance(parsed.result, ValidationError):
+        trees.append(ParsedFile(path, parsed.root, False))
+        return [
+            _problem(path, parsed.root, detail)
+            for detail in parsed.result.errors(include_url=False)
+        ]
+    trees.append(ParsedFile(path, parsed.root, True))
+    return LoadedRecord(record_type, path, parsed.result, parsed.root)
 
 
 def _problem(
