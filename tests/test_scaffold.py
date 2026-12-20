@@ -4,6 +4,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
+from _canary import never_shown
 from _emitted import forge_rendered_for_tests
 
 from bearing_register import scaffold
@@ -25,8 +26,8 @@ ROLES = """\
 roles:
   security:
     members: ["alice-dev", "bob"]
-  finance:
-    members: ["carol"]
+  brgzq9-finance:
+    members: ["brgzq9-carol"]
     team: acme/finance
 approvals:
   low: [owning-role]
@@ -156,13 +157,16 @@ def test_the_pull_request_template_is_the_packaged_text() -> None:
 def test_codeowners_names_the_governance_roles_members() -> None:
     text = render_codeowners(roles()).content.decode()
     assert "/roles.yaml @alice-dev @bob\n" in text
-    assert "carol" not in text and "finance" not in text
+    never_shown("brgzq9-carol", text)
+    never_shown("brgzq9-finance", text)
 
 
 def test_codeowners_uses_the_governance_roles_team_when_it_has_one() -> None:
-    text = render_codeowners(roles(ROLES.replace("governance: security", "governance: finance")))
+    text = render_codeowners(
+        roles(ROLES.replace("governance: security", "governance: brgzq9-finance"))
+    )
     assert "/roles.yaml @acme/finance\n" in text.content.decode()
-    assert "carol" not in text.content.decode()
+    never_shown("brgzq9-carol", text.content.decode())
 
 
 def test_the_forged_rendered_the_tests_use_is_a_rendered() -> None:

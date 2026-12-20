@@ -11,6 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 
 import pytest
+from _canary import never_shown
 from _records import CANARY, MODELS, fixture_text, reload, tree
 from _text import UNSAFE_CODE_POINTS
 from pydantic import BaseModel
@@ -318,13 +319,27 @@ def round_trip_range(model: FairRange) -> bytes:
     return data
 
 
-@pytest.mark.parametrize("value", ["NaN", "sNaN", "Infinity", "-Infinity", "-1", "-0.5", "-1E-7"])
-def test_a_decimal_the_loader_would_refuse_is_refused_without_naming_it(value: str) -> None:
+# The value is the shape under test (a sign, NaN, an exponent), so it can't carry a canary: the
+# whole fixed message is asserted instead, which no echo of the value could equal.
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("NaN", "a number must be a finite number"),
+        ("sNaN", "a number must be a finite number"),
+        ("Infinity", "a number must be a finite number"),
+        ("-Infinity", "a number must be a finite number"),
+        ("-1", "a number can't be negative"),
+        ("-0.5", "a number can't be negative"),
+        ("-1E-7", "a number can't be negative"),
+    ],
+)
+def test_a_decimal_the_loader_would_refuse_is_refused_without_naming_it(
+    value: str, message: str
+) -> None:
     with pytest.raises(EmitError) as caught:
         emit(FairRange.model_construct(minimum=Decimal(value)))
-    assert str(caught.value).startswith("minimum: ")
+    assert str(caught.value) == f"minimum: {message}"
     assert caught.value.path == "minimum"
-    assert value not in str(caught.value)
 
 
 def test_an_empty_list_and_an_empty_model_are_written_so_they_load_back() -> None:
@@ -492,8 +507,10 @@ def test_every_character_e410_flags_is_refused_in_a_value_without_naming_it(code
         emit(changed)
     message = str(caught.value)
     assert caught.value.path == "title"
-    assert CANARY not in message
-    assert char not in message
+    never_shown(CANARY, message)
+    # The character is the shape under test and can't carry a canary: the whole fixed message is
+    # asserted, which no echo of it could equal.
+    assert message == "title: this holds a hidden or control character brg won't write"
 
 
 @pytest.mark.parametrize("char", [LINE_SEPARATOR, PARAGRAPH_SEPARATOR, NEXT_LINE])
@@ -607,5 +624,4 @@ def test_an_emitted_can_not_be_changed() -> None:
 
 def test_an_emitted_shows_its_size_and_never_its_content() -> None:
     written = emit(load_record(RecordType.RISK))
-    assert repr(written) == f"Emitted({len(MINIMAL_RISK)} bytes)"
-    assert "Attacker" not in repr(written)
+    assert repr(written) == f"Emitted({len(MINIMAL_RISK)} bytes)"  # exact: no content can be in it

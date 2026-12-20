@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _canary import TOKEN, never_shown
 from _git import environment, git, init_repo, with_default_branch
 from _proc import run as run_process
 from typer.testing import CliRunner
@@ -36,7 +37,7 @@ from bearing_register.schema.config import AppetiteConfig, BearingConfig, RolesC
 from bearing_register.yamlio.loader import load_mapping
 
 runner = CliRunner()
-CANARY = "Hunter2-Do-Not-Echo"
+CANARY = f"Bad-{TOKEN}-Do-Not-Echo"  # capitals: not a role name, so it is refused as one
 EDGES = ["100000", "1000000", "5000000"]
 FOLDERS = ["acceptances", "controls", "findings", "issues", "risks"]
 
@@ -215,12 +216,14 @@ def test_the_governance_roles_members_own_the_governed_paths(root: Path) -> None
     run(
         root,
         None,
-        ScriptedPrompter(script(["security", "finance"], ["alice", "carol, dave"], governance="2")),
+        ScriptedPrompter(
+            script(["security", "finance"], [f"{TOKEN}-alice", "carol, dave"], governance="2")
+        ),
     )
     codeowners = (root / ".github/CODEOWNERS").read_text()
     for path in ("/bearing.yaml", "/roles.yaml", "/appetite.yaml", "/.github/"):
         assert f"{path} @carol @dave\n" in codeowners
-    assert "alice" not in codeowners
+    never_shown(f"{TOKEN}-alice", codeowners)
 
 
 def test_the_workflow_is_this_versions_pin_and_the_chosen_branch(root: Path) -> None:
@@ -289,7 +292,7 @@ def test_a_refused_role_name_is_never_printed(
     answers = ["1", "1", "9", CANARY, "own-role", "10", "alice", "bob", "1", *EDGES, "main"]
     run(root, None, ScriptedPrompter(answers))
     captured = capsys.readouterr()
-    assert CANARY not in captured.out + captured.err
+    never_shown(CANARY, captured.out, captured.err)
 
 
 def test_three_bad_role_names_in_a_row_end_the_command_with_nothing_written(
@@ -305,14 +308,12 @@ def test_three_bad_role_names_in_a_row_end_the_command_with_nothing_written(
     "bad",
     [
         CANARY + "!",
-        "has space and !",
-        "-lead",
-        "lead-",
-        "double--hyphen",
-        "x" * 40,
-        ",,,",
-        ", ,",
-        ",".join(f"user-{n}" for n in range(MAX_MEMBERS + 1)),
+        f"{TOKEN} and !",
+        f"-{TOKEN}",
+        f"{TOKEN}-",
+        f"{TOKEN}--x",
+        TOKEN + "x" * 40,
+        ",".join(f"{TOKEN}-{n}" for n in range(MAX_MEMBERS + 1)),
     ],
 )
 def test_a_bad_list_of_usernames_is_asked_again_and_never_echoed(
@@ -324,8 +325,21 @@ def test_a_bad_list_of_usernames_is_asked_again_and_never_echoed(
         ScriptedPrompter(["1", *role_answers(["security"]), bad, "alice", *EDGES, "main"]),
     )
     captured = capsys.readouterr()
-    assert bad not in captured.out + captured.err
+    never_shown(bad, captured.out, captured.err)
     assert "GitHub usernames" in captured.err
+    assert model(RolesConfig, root, "roles.yaml").roles["security"].members == ("alice",)
+
+
+@pytest.mark.parametrize("bad", [",,,", ", ,", " , "])
+def test_a_list_with_no_username_in_it_is_asked_again(
+    root: Path, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    run(
+        root,
+        None,
+        ScriptedPrompter(["1", *role_answers(["security"]), bad, "alice", *EDGES, "main"]),
+    )
+    assert "GitHub usernames" in capsys.readouterr().err
     assert model(RolesConfig, root, "roles.yaml").roles["security"].members == ("alice",)
 
 
@@ -357,7 +371,7 @@ def test_band_edges_the_schema_refuses_are_asked_again_as_a_set(
 def test_a_refused_edge_is_never_printed(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run(root, None, ScriptedPrompter(script(edges=[CANARY, "2", "3", *EDGES])))
     captured = capsys.readouterr()
-    assert CANARY not in captured.out + captured.err
+    never_shown(CANARY, captured.out, captured.err)
 
 
 def test_three_bad_sets_of_edges_end_the_command_with_nothing_written(root: Path) -> None:
@@ -367,16 +381,33 @@ def test_three_bad_sets_of_edges_end_the_command_with_nothing_written(root: Path
     assert written(root) == []
 
 
-@pytest.mark.parametrize(
-    "bad", ['main"', "main\\n", "-x", "a..b", "a@{b", "${{ github.token }}", "$(id)"]
-)
+# Each shape that is not a safe branch name, built around the token, with the sentence the person
+# sees: the branch rule's, the prompter's for a character it can't write, or its length limit.
+BRANCH_RULE = "Write a branch name such as main"
+UNSAFE_CHARACTER = "That has a character brg can't write"
+TOO_LONG = "Keep it to 255 characters."
+BAD_BRANCHES = [
+    (f'{TOKEN}"x', BRANCH_RULE),
+    (f"{TOKEN}\\x", BRANCH_RULE),
+    (f"-{TOKEN}", BRANCH_RULE),
+    (f"{TOKEN}..x", BRANCH_RULE),
+    (f"{TOKEN}@{{x", BRANCH_RULE),
+    (f"${{{{ {TOKEN} }}}}", BRANCH_RULE),
+    (f"$({TOKEN})", BRANCH_RULE),
+    (f"{TOKEN}\nx", BRANCH_RULE),
+    (f"{TOKEN}\u200bx", UNSAFE_CHARACTER),
+    (TOKEN + "x" * 250, TOO_LONG),
+]
+
+
+@pytest.mark.parametrize(("bad", "sentence"), BAD_BRANCHES)
 def test_a_default_branch_that_is_not_safe_is_asked_again_and_never_echoed(
-    root: Path, capsys: pytest.CaptureFixture[str], bad: str
+    root: Path, capsys: pytest.CaptureFixture[str], bad: str, sentence: str
 ) -> None:
     run(root, None, ScriptedPrompter([*script(branch=bad), "trunk"]))
     captured = capsys.readouterr()
-    assert bad not in captured.out + captured.err
-    assert "Write a branch name such as main" in captured.err
+    never_shown(bad, captured.out, captured.err)
+    assert sentence in captured.err
     assert model(BearingConfig, root, "bearing.yaml").default_branch == "trunk"
 
 
@@ -428,14 +459,18 @@ def test_a_remote_head_that_is_not_a_safe_branch_name_is_ignored_and_the_person_
     assert init_command._default_branch(root) is None
 
 
-@pytest.mark.parametrize("flag", ['main"', "-x", "a..b", "x" * 256, "a;b"])
+@pytest.mark.parametrize(
+    "flag",
+    [f'{TOKEN}"x', f"-{TOKEN}", f"{TOKEN}..x", TOKEN + "x" * 250, f"{TOKEN};x", f"{TOKEN} x"],
+)
 def test_a_bad_flag_is_refused_before_anything_is_asked_and_is_not_echoed(
-    root: Path, flag: str
+    root: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
     prompter = ScriptedPrompter([])
     with pytest.raises(InputError, match="--default-branch") as caught:
         run(root, flag, prompter)
-    assert flag not in str(caught.value)
+    captured = capsys.readouterr()
+    never_shown(flag, str(caught.value), captured.out, captured.err)
     assert prompter.prompts == []
     assert written(root) == []
 
@@ -753,7 +788,7 @@ def test_the_log_holds_only_the_command_and_the_exit_code(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("BRG_LOG_LEVEL", "DEBUG")
-    patch_terminal(monkeypatch, script(members=["canary-user"], branch="canary-branch"))
+    patch_terminal(monkeypatch, script(members=[f"{TOKEN}-user"], branch=f"{TOKEN}-branch"))
     result = runner.invoke(app, ["init", "--root", str(root)])
     assert result.exit_code == 0, result.output
     events = [json.loads(line) for line in result.output.splitlines() if line.startswith("{")]
@@ -768,7 +803,10 @@ def test_the_log_holds_only_the_command_and_the_exit_code(
         "command",
         "exit_code",
     }
-    assert all("canary" not in line for line in result.output.splitlines() if line.startswith("{"))
+    logged = "\n".join(line for line in result.output.splitlines() if line.startswith("{"))
+    assert logged
+    never_shown(f"{TOKEN}-user", logged)
+    never_shown(f"{TOKEN}-branch", logged)
 
 
 # -- the command line ----------------------------------------------------------------------
@@ -849,14 +887,14 @@ def test_the_command_line_exits_2_after_three_unusable_answers_and_does_not_echo
     patch_terminal(monkeypatch, ["1", "9", CANARY, CANARY + "1", CANARY + "2"])
     result = runner.invoke(app, ["init", "--root", str(root)])
     assert result.exit_code == 2
-    assert CANARY not in result.output
+    never_shown(CANARY, result.output)
     assert written(root) == []
 
 
 def test_the_command_line_does_not_echo_a_bad_branch_flag(root: Path) -> None:
     result = runner.invoke(app, ["init", "--root", str(root), "--default-branch", CANARY + '"'])
     assert result.exit_code == 2
-    assert CANARY not in result.output
+    never_shown(CANARY, result.output)
 
 
 def test_the_command_is_listed_in_the_help() -> None:
@@ -872,8 +910,8 @@ def test_the_logged_failure_carries_only_the_command_the_code_and_the_type(
     patch_terminal(monkeypatch, script())
     result = runner.invoke(app, ["init", "--root", str(root)])
     events = [json.loads(line) for line in result.output.splitlines() if line.startswith("{")]
-    failed = [event for event in events if event.get("message") == "command_failed"]
-    for event in failed:
-        assert event["command"] == "init"
-        assert event["exit_code"] == 2
-        assert event["error_type"] == "RegisterExistsError"
+    failed = [event for event in events if event.get("event") == "command_failed"]
+    assert len(failed) == 1
+    assert failed[0]["command"] == "init"
+    assert failed[0]["exit_code"] == 2
+    assert failed[0]["error_type"] == "RegisterExistsError"

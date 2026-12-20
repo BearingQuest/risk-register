@@ -2,10 +2,12 @@
 the questions leaves the command (exit 130)."""
 
 import json
+import logging
 import sys
 
 import pytest
 import typer
+from _canary import TOKEN, never_shown
 from _records import CANARY
 from _text import UNSAFE_CODE_POINTS
 from typer.testing import CliRunner
@@ -85,16 +87,38 @@ def test_a_tab_inside_an_answer_is_allowed() -> None:
     assert ScriptedPrompter(["a\tb"]).text("Q") == "a\tb"
 
 
-def test_a_refused_answer_is_never_printed_or_logged(
-    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(0)
-    bad_char = ScriptedPrompter([f"{CANARY}{chr(0x200B)}", "x" * 501 + CANARY, "ok"])
-    assert bad_char.text("Q") == "ok"
+class Recorder(logging.Handler):
+    """Keeps every record it is given, whatever its level and whichever logger it came from."""
+
+    def __init__(self) -> None:
+        super().__init__(level=0)
+        self.texts: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.texts.append(f"{record.getMessage()} {record.__dict__}")
+
+
+def test_a_refused_answer_is_never_printed_or_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    """`caplog` can't be trusted for "never logged": it sees nothing once any earlier test left the
+    package logger with propagation off. This handler sits on the root and the package loggers, at
+    level 0, so any record from anywhere reaches it."""
+    recorder = Recorder()
+    loggers = [logging.getLogger(), logging.getLogger("bearing_register")]
+    levels = [logger.level for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(recorder)
+        logger.setLevel(0)
+    try:
+        bad_char = ScriptedPrompter([f"{CANARY}{chr(0x200B)}", "x" * 501 + CANARY, "ok"])
+        assert bad_char.text("Q") == "ok"
+        logging.getLogger("bearing_register").info("a probe the recorder must see")
+    finally:
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.removeHandler(recorder)
+            logger.setLevel(level)
+    assert any("a probe the recorder must see" in text for text in recorder.texts)
     out = capsys.readouterr()
-    assert CANARY not in out.out + out.err
-    assert CANARY not in caplog.text
-    assert all(CANARY not in prompt for prompt in bad_char.prompts)
+    never_shown(CANARY, out.out, out.err, *recorder.texts)
 
 
 def test_a_refusal_says_one_fixed_sentence(capsys: pytest.CaptureFixture[str]) -> None:
@@ -293,10 +317,10 @@ def test_without_a_terminal_the_command_is_refused_with_exit_2_before_any_questi
 
         _run("ask", action)
 
-    result = CliRunner().invoke(app, input="answer\n")
+    result = CliRunner().invoke(app, input=f"{TOKEN}-answer\n")
     assert result.exit_code == USAGE_ERROR == 2
     assert "brg ask: this command asks questions and needs a terminal" in result.output
-    assert "answer" not in result.output
+    never_shown(f"{TOKEN}-answer", result.output)
 
 
 class FakeStdin:

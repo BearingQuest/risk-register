@@ -44,10 +44,27 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, sort_keys=True)
 
 
+class StderrHandler(logging.Handler):
+    """Writes each record to whatever `sys.stderr` is when the record is emitted.
+
+    `logging.StreamHandler(sys.stderr)` keeps the stream that was `sys.stderr` when it was built, so
+    a stream swapped in and closed later (a test runner's capture, a wrapper around a command)
+    leaves it writing to a closed file. A failed write goes to `handleError`, as for any handler.
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            stream = sys.stderr
+            stream.write(self.format(record) + "\n")
+            stream.flush()
+        except Exception:  # logging's contract: any failure in emit goes to handleError
+            self.handleError(record)
+
+
 def configure_logging(level: str) -> logging.Logger:
     logger = logging.getLogger("bearing_register")
     logger.handlers.clear()
-    handler = logging.StreamHandler(sys.stderr)
+    handler = StderrHandler()
     handler.setFormatter(JsonFormatter())
     logger.addHandler(handler)
     logger.setLevel(level)

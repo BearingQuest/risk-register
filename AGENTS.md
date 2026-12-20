@@ -12,7 +12,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `NotInteractiveError`, `TooManyAttemptsError`, `PromptCancelledError` for the writer and prompts;
     `RegisterExistsError` and `InitChangedError` for `brg init`)
   - `config.py` - `Settings` (`BRG_` environment prefix); the only module that reads the environment
-  - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`
+  - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`; `StderrHandler` writes to
+    whatever `sys.stderr` is when each record is emitted, not the stream at configure time (a closed
+    capture stream would otherwise make logging print its own errors)
   - `core/` - pure domain logic: no I/O, and imports only the standard library and this package;
     `ids.py` (record types, prefixes, folders, ID parsing and numbering) and `slug.py` (slugs and
     `<ID>-<slug>.yaml` file names) and `frameworks.py` (the 22 CSF 2.0 category IDs and the ATT&CK and
@@ -251,6 +253,13 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `AGENTS.md` keeps the rules the settings depend on
   - `test_readme.py` - keeps the README images, alt text and lockups intact
   - `_proc.py` - the only place the tests start a process
+  - `conftest.py` - `--update-golden`; an autouse fixture that gives every test the `bearing_register`
+    logger (handlers, level, propagate) as it found it; and a `pytest_runtest_call` hook that fails a
+    test during which any logging handler failed (`Handler.handleError` is called), reporting only the
+    exception's type
+  - `_canary.py` - `TOKEN` and `never_shown(value, *texts)`: what a "never echoed" test uses (see Rules)
+  - `test_logging_guard.py`, `_guard_probe.py` - the guard, run on two probe cases in a `pytest`
+    subprocess (the underscore name keeps the probe out of a plain run)
 - `Makefile` - `make check` (ruff, mypy, pytest with the coverage floor), `make audit`
   (pip-audit, as in CI), `make hooks` (installs `.githooks/`), `make fields` (regenerates
   `docs/fields.md`); `make help` lists them
@@ -320,6 +329,11 @@ the version CI pins:
   sandbox can't write `.git/config`, so the push fails.
 - A test that needs a pseudo-terminal (pty) skips outside CI, with the reason in the skip
   message, and runs in CI. The sandbox can't allocate a pty.
+- A test that says a value is never echoed, printed or logged uses a canary that can't appear in other
+  output by chance: build it around `brgzq9` and keep the shape under test (`-brgzq9`, `brgzq9..x`,
+  `$(brgzq9)`), and check it with `never_shown` in `tests/_canary.py`, which refuses a weak value and
+  also looks for the token alone. A value that is the shape (`NaN`, a sign) asserts the whole fixed
+  message instead. A two-character canary once matched `-x` in a CI Python path.
 - A script that starts a browser outside the e2e container (for example a screenshot
   script) is run by the owner in a plain Terminal after reading it. The sandbox can't start
   Chromium on macOS. Say so in the plan; don't try it.
