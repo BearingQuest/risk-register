@@ -19,7 +19,7 @@ from bearing_register.core.baseline import (
     parse_tree,
 )
 from bearing_register.core.ids import RecordId
-from bearing_register.lint.baseline import BaselineOptions, resolve
+from bearing_register.lint.baseline import BaselineOptions, default_branch_name, resolve
 from bearing_register.schema.config import BearingConfig
 
 R1 = RecordId("R", 1)
@@ -253,6 +253,37 @@ def test_a_head_with_no_commit_that_is_not_a_branch_is_skipped(
     root = init_repo(tmp_path / "fresh")
     monkeypatch.setattr(git, "on_a_branch", lambda root: False)
     assert resolve(root, None, NOTHING).state == "skipped"
+
+
+def name_of(root: Path, config: BearingConfig | None, flag: str | None) -> str | None:
+    return default_branch_name(root, config, BaselineOptions(flag))
+
+
+def test_the_default_branch_name_follows_the_same_order_as_the_tip(tmp_path: Path) -> None:
+    root = with_three_branches(tmp_path)
+    assert name_of(root, bearing("main"), "rel") == "rel"  # the flag
+    assert name_of(root, bearing("rel"), None) == "dev"  # then the remote's HEAD
+    run_git(root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    assert name_of(root, bearing("rel"), None) == "rel"  # then bearing.yaml
+    assert name_of(root, None, None) is None  # then nothing
+
+
+def test_the_default_branch_name_does_not_ask_whether_the_branch_exists(tmp_path: Path) -> None:
+    root = with_three_branches(tmp_path)
+    assert name_of(root, None, "missing") == "missing"
+    run_git(root, "update-ref", "-d", "refs/remotes/origin/dev")
+    assert name_of(root, bearing("rel"), None) == "dev"  # a dangling remote HEAD still names one
+
+
+def test_the_default_branch_name_keeps_a_slash_and_drops_any_remote_name(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "repo")
+    tip = commit(root, FIRST)
+    run_git(root, "update-ref", "refs/remotes/upstream/release/2026.1", tip)
+    run_git(
+        root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/upstream/release/2026.1"
+    )
+    assert name_of(root, None, None) == "release/2026.1"
+    assert name_of(root, None, "release/2026.2") == "release/2026.2"
 
 
 def test_a_tree_git_cannot_list_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

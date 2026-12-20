@@ -13,6 +13,9 @@ from bearing_register.lint.runner import lint
 GOLDEN = Path(__file__).parent / "golden" / "lint"
 
 
+BEARING = "mode: live\n"
+
+
 def write_register(root: Path, files: Example) -> Path:
     """Write an example register under `root` (a tmp_path), never into the repo tree."""
     for name, text in files.items():
@@ -20,6 +23,12 @@ def write_register(root: Path, files: Example) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     return root
+
+
+def write_linted_register(root: Path, files: Example) -> Path:
+    """`write_register` plus a `bearing.yaml` when `files` has none: `brg lint` refuses a folder
+    that has no `bearing.yaml`, so a CLI test about other findings writes one."""
+    return write_register(root, {"bearing.yaml": BEARING, **files})
 
 
 def run_example(root: Path, example: Example) -> LintResult:

@@ -62,6 +62,19 @@ def resolve(root: Path, bearing: BearingConfig | None, options: BaselineOptions)
     )
 
 
+def default_branch_name(
+    root: Path, bearing: BearingConfig | None, options: BaselineOptions
+) -> str | None:
+    """The name of the default branch, from the first source that names one (the order of
+    `_candidates`, so the two can't drift), or None if no source does. Unlike `resolve` it does not
+    ask whether the branch exists: R29 needs the name to compare with the branch HEAD is on."""
+    candidates = _candidates(root, bearing, options)
+    if not candidates:
+        return None
+    remote = candidates[0].removeprefix("refs/remotes/")
+    return remote.split("/", 1)[1] if remote != candidates[0] else None
+
+
 def _tip(root: Path, bearing: BearingConfig | None, options: BaselineOptions) -> str | None:
     """The commit the default branch points to, or None if no source names a branch that exists."""
     for ref in _candidates(root, bearing, options):

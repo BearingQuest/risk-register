@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from _git import clear, git, init_repo, repo_with_history
-from _golden import write_register
+from _golden import write_linted_register, write_register
 from _records import CANARY
 from typer.testing import CliRunner
 
@@ -241,14 +241,14 @@ def test_the_cli_compares_with_the_default_branch_by_default(tmp_path: Path) -> 
 
 
 def test_the_cli_says_w301_for_a_plain_folder_and_still_exits_0(tmp_path: Path) -> None:
-    write_register(tmp_path, {RISK_PATH: RISK})
+    write_linted_register(tmp_path, {RISK_PATH: RISK})
     status, out, _ = invoke(tmp_path)
     assert status == 0
     assert "warning BRG-W301 this branch: " in out
 
 
 def test_require_baseline_makes_it_an_error_and_exits_1(tmp_path: Path) -> None:
-    write_register(tmp_path, {RISK_PATH: RISK})
+    write_linted_register(tmp_path, {RISK_PATH: RISK})
     status, out, _ = invoke(tmp_path, "--require-baseline")
     assert status == 1
     assert "error BRG-E301 this branch: " in out

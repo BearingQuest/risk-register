@@ -27,7 +27,7 @@ from bearing_register.yamlio.loader import Mapping, Node, Scalar, Sequence
 
 
 @cache
-def _phrases() -> frozenset[str]:
+def instruction_phrases() -> frozenset[str]:
     return parse_phrase_list(read_data_file("instruction_phrases.txt").decode("utf-8"))
 
 
@@ -104,7 +104,7 @@ def _flag(register: RegisterLoad, code: str, flagged: Callable[[str], bool]) -> 
     },
 )
 def text_has_no_instruction_phrase(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-W411", lambda text: has_phrase(text, _phrases()))
+    return _flag(register, "BRG-W411", lambda text: has_phrase(text, instruction_phrases()))
 
 
 @rule(
