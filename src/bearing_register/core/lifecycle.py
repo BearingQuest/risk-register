@@ -71,6 +71,13 @@ TIERS: Mapping[RecordType, tuple[tuple[str, ...], ...]] = {
     RecordType.ACCEPTANCE: (("active",), ("closed", "superseded")),
 }
 
+# The moves back to an earlier status (the 1 Dec answer in docs/plans/m1.md): a risk whose
+# acceptance has expired, or that was only being monitored, is treated again. `accepted` and
+# `monitored` share a tier, so a move between the two is not a step and is not allowed.
+BACK: Mapping[RecordType, Mapping[str, tuple[str, ...]]] = {
+    RecordType.RISK: {"accepted": ("active",), "monitored": ("active",)},
+}
+
 # What each status adds to the one before it.
 GATES: Mapping[RecordType, Mapping[str, tuple[Need, ...]]] = {
     RecordType.RISK: {
@@ -132,6 +139,28 @@ def needs_at(record_type: RecordType, status: str) -> tuple[Need, ...]:
                 found.extend(gates.get(name, ()))
     found.extend(gates.get(status, ()))
     return tuple(found)
+
+
+def allowed(record_type: RecordType, before: str, after: str) -> bool:
+    """Whether a record may go from status `before` to status `after` (the sequence half of R40).
+
+    A status that stays the same is not a move. Otherwise a record goes one tier forward, or to
+    `closed` or `superseded` from any status that is not itself one of them, or back along `BACK`.
+    Nothing leaves `closed` or `superseded`, not even to the other one of the two.
+    """
+    tiers = TIERS[record_type]
+    position = {status: index for index, tier in enumerate(tiers) for status in tier}
+    for status in (before, after):
+        if status not in position:
+            raise ValueError(f"{record_type.name} has no status {status}")
+    if before == after:
+        return True
+    last = len(tiers) - 1
+    if position[before] == last:
+        return False
+    return position[after] in (position[before] + 1, last) or after in BACK.get(
+        record_type, {}
+    ).get(before, ())
 
 
 def missing(

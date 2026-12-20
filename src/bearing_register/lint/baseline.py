@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from bearing_register import git
-from bearing_register.core.baseline import Baseline, parse_tree
+from bearing_register.core.baseline import Baseline, parse_config, parse_oids, parse_tree
 from bearing_register.schema.config import BearingConfig
 
 SKIPPED_BASELINE = Baseline("skipped")
@@ -30,10 +30,11 @@ class BaselineOptions:
 
 
 def resolve(root: Path, bearing: BearingConfig | None, options: BaselineOptions) -> Baseline:
-    """The default branch's tip and merge-base, as IDs and paths, read from `root`'s repository."""
+    """The default branch's tip and merge-base, as IDs, paths and object IDs, read from `root`'s
+    repository. What the blobs say is added by `lint.content.read_content`."""
     skipped = Baseline("skipped", required=options.require)
     if not git.is_repository(root):
-        return skipped
+        return Baseline("skipped", required=options.require, has_history=False)
     if not git.has_commits(root):
         # A branch with no commits yet: nothing is deleted and nothing collides. Detached with no
         # commit can't happen, so anything else is a repository we can't read.
@@ -51,7 +52,13 @@ def resolve(root: Path, bearing: BearingConfig | None, options: BaselineOptions)
     if tip_files is None or base_files is None:
         return skipped
     return Baseline(
-        "compared", parse_tree(tip_files), parse_tree(base_files), required=options.require
+        "compared",
+        parse_tree(tip_files),
+        parse_tree(base_files),
+        options.require,
+        parse_oids(tip_files),
+        parse_oids(base_files),
+        tip_bearing=parse_config(tip_files, git.BEARING),
     )
 
 

@@ -18,30 +18,38 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     bands from E1 < E2 < E3; `Decimal` only; lower ends inclusive, top bands open) and
     `lifecycle.py` (the status gates as data: statuses in tiers, the fields each adds, the `ALWAYS`
     and `CONDITIONS` rows, and `missing`; `closed` and `superseded` inherit no earlier gate; field
-    paths as in `docs/fields.md`; it reads no schema, a test checks the names) and `links.py` (what
+    paths as in `docs/fields.md`; it reads no schema, a test checks the names; and the status moves,
+    `allowed` with `BACK`: one tier forward, to `closed` or `superseded` from anywhere, a risk back
+    to `active`, nothing out of `closed` or `superseded`) and `links.py` (what
     is wrong with a link: one parse, then the checks in a fixed order, ending in the shortener,
     punycode and mixed-script flags; standard library only, the shortener list is passed in;
     fetches nothing) and `text_safety.py` (the E410 character set, by Unicode category plus named
     ranges; phrase matching on the NFKC, case-folded text; the personal-data patterns; where a URL
     in free text ends; standard library only, the phrase list is passed in) and `baseline.py` (the
-    default branch's record IDs: `Baseline`, and `parse_tree`, which reads the bytes of `git ls-tree
-    -r -z` and keeps only regular record files in a record folder; names only, never content)
+    default branch's record IDs: `Baseline`, with object IDs and the title and status of each record
+    (`RecordFacts`); `parse_tree`, `parse_oids` and `parse_files`, which read the bytes of `git
+    ls-tree -r -z` and keep only regular files, records only in a record folder; no I/O) and
+    `titles.py` (title normalising and the exact similarity fraction behind W120) and `globs.py`
+    (the allow-list's path patterns, matched name by name, bounded work) and `binary.py` (a NUL byte
+    in the first 8,000 bytes)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
     config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path
   - `git.py` - the only module in `src/` that starts a process: `_git` runs `rev-parse`, `merge-base`,
-    `symbolic-ref` and `ls-tree` and nothing else, with a fixed argument list, no shell, a timeout,
-    `-c core.fsmonitor=false`, refs and object IDs validated, and a built environment (`PATH` from
-    `Settings.path`, `LC_ALL=C`, no prompts, no optional locks, no replace objects, no system or
-    global config); a failed call returns `None`; it never writes
+    `symbolic-ref`, `ls-tree` and `cat-file` and nothing else, with a fixed argument list, no shell,
+    a timeout, `-c core.fsmonitor=false`, refs and object IDs validated, and a built environment
+    (`PATH` from `Settings.path`, `LC_ALL=C`, no prompts, no optional locks, no replace objects, no
+    system or global config); a failed call returns `None`; it never writes. `cat-file` runs only as
+    `--batch-check` and `--batch`, on object IDs from `ls-tree`, through `read_blobs`: sizes first,
+    nothing over the limit read whole, a head read and the rest thrown away in chunks
   - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
     `RecordModel` base, `PlainStr`, `plain_tree`, `DecimalText`, `LinkText` (a shape check only: `core/links.py` and the link
     rules judge a link), the field helpers `required` and `optional`), `taxonomy.py` (the 14
     categories, `CategoryId`), the five record models
     `risk.py` (with `ComputedBlock`), `issue.py`, `finding.py`, `control.py` and `acceptance.py`
     (field names fixed), `config.py` (the models for `bearing.yaml`, `roles.yaml` and
-    `appetite.yaml`; field names fixed; adopter categories) and `fieldref.py` (builds
+    `appetite.yaml`; field names fixed; adopter categories; `binary_allow`) and `fieldref.py` (builds
     `docs/fields.md`, records and config files, from the models)
   - `register.py` - `load_register(root)`: reads the config files first (`bearing.yaml`'s adopter
     categories reach `CategoryId` through the validation context), then every record through
@@ -69,15 +77,26 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     E112; their check finds nothing), `rules_records.py` (E104, E111, E006: real checks on the
     records that loaded), `rules_lifecycle.py` (E200: the gate table applied to each loaded record,
     with a `condition` variant; E201: an accepted risk needs an active acceptance, a record is not
-    superseded by itself; E202 is PR 10b's), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
+    superseded by itself), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
     each reads the link fields of the records that loaded through `core/links.py`; a finding names
     the field, never the link or its host; the first warning rules; also each `scheme://` link
-    inside a free-text field), `rules_text.py` (E410: every value and key of every parsed file and
+    inside a free-text field; E405 and W405 read `evidence_domains` from `register.governing`, the
+    default branch's, and do not run when it is undetermined), `rules_text.py` (E410: every value and key of every parsed file and
     every record file name; W411 and W420: the free-text fields of the records that loaded,
     `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
     `baseline.py` (reads the default branch through `git.py` into a `Baseline`: `BaselineOptions`,
     `resolve`; the default branch is the `--default-branch` flag, then `refs/remotes/origin/HEAD`,
     then `default_branch` in bearing.yaml, last because a pull request can edit it),
+    `content.py` (what the default branch's records say and which tracked files are binary, from one
+    `read_blobs` read; `read_facts` loads a blob like a working-tree file and a blob that fails is
+    left out; the settings that loosen a check (`binary_allow`, `evidence_domains`,
+    `title_similarity`: `GovernedSettings`, `register.governing`) come from the default branch's
+    `bearing.yaml`, never the branch's own, and only a tip with none, or a folder with no git
+    history, uses the working tree's; a failed read, or a tip `bearing.yaml` that does not load,
+    skips the baseline and the checks that need the settings), `rules_content.py` (W120: a new record's title is
+    close to another's, naming the closest file; E202: a status move `allowed` does not permit,
+    against the merge-base; E109: a tracked binary file outside the default branch's `binary_allow`; a finding names a
+    file, a field or a second path, never a title, status or content),
     `rules_baseline.py` (E105: two files, one ID; E106: this branch adds an ID the default branch's tip
     already holds; E310: an ID at the merge-base has no file; W301 and E301: the comparison was
     skipped; a finding names a file, or "this branch"; these compare through `register.baseline`),
@@ -137,7 +156,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `brg lint` and `brg explain` end to end, including a canary that must appear in no output or log
   - `test_lifecycle.py`, `test_lint_lifecycle.py` - the gate table (every path names a model field
     and none shows `optional` in `docs/fields.md`; cumulative steps, terminal statuses, R25, the
-    conditions) and E200 and E201 end to end (field paths and lines, no echoed value, one output
+    conditions), the status moves (every pair of statuses of every type against a hand-written
+    table; closed and superseded refused both ways) and E200 and E201 end to end (field paths and lines, no echoed value, one output
     order), and both fixture sets linting with no errors
   - `test_links.py`, `test_lint_links.py`, `test_evidence_hash.py` - the link checks (every form of a
     bare IP, user-info, canonical host, IDNA first, shortener, punycode, mixed script), the nine link
@@ -154,7 +174,13 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     call has the fsmonitor flag, a read-only subcommand and exactly the built environment; paths
     after `--`; refusals; no global or system config), the baseline in real repositories (the
     default-branch order, tip and merge-base, a shallow clone, unrelated histories, a subfolder) and
-    E105, E106, E310, W301 and E301 end to end, with `--default-branch` and `--require-baseline`
+    E105, E106, E310, W301 and E301 end to end, with `--default-branch` and `--require-baseline`;
+    also `read_blobs` (sizes before reads, bounded drain, refusals before any process, a stream that
+    is not what was asked for, a hang killed) and `parse_oids` and `parse_files`
+  - `test_titles.py`, `test_globs.py`, `test_binary.py`, `test_lint_content.py` - the exact
+    similarity (the 17/20 boundary, `autojunk` off), the path patterns (bounded work), the 8,000-byte
+    window, and W120, E202 and E109 end to end in real repositories (new against new, the tip, the
+    threshold, the allow-list, a failed read, no title or content in any output or log)
   - `_git.py` - builds real repositories in a `tmp_path` with a fixed author, date and branch name
     and no global or system config; the only place a test commits
   - `test_hooks.py` - the pre-push hook and the Makefile recipes

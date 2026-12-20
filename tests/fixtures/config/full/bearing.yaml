@@ -13,3 +13,6 @@ title_similarity: 0.85
 evidence_domains:
   allow: [example.org, docs.example.org]
   action: warn
+binary_allow:
+  - "docs/readme/**"
+  - "*.png"

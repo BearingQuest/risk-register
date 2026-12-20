@@ -1,0 +1,3 @@
+warning BRG-W120 risks/R-0002-stolen-passwords.yaml:4: This new record's title is close to the title of the record in risks/R-0001-stolen-password.yaml.
+  Fix: Check whether the two describe one risk. If they do, update the existing record instead of adding this one; if they do not, change the title to say what sets this one apart.
+0 errors, 1 warning in 2 records checked

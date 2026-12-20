@@ -57,6 +57,7 @@ MAX_BRANCH = 255
 MAX_USER = 39
 MAX_TEAM_SLUG = 100
 MAX_HOSTNAME = 253
+MAX_GLOB = 255
 MAX_LABEL = 63
 RESERVED_APPROVERS = ("owning-role", "owning-executive")
 SIMILARITY_MIN = Decimal("0.50")
@@ -150,6 +151,38 @@ Hostname = Annotated[
     str,
     BeforeValidator(parse_hostname),
     TypeInfo("host name", "lowercase, at least two labels; no scheme, port, path or wildcard"),
+]
+
+
+def parse_glob(value: object) -> str:
+    """A path pattern relative to the repository root: written with `/`, no `..`, no leading or
+    trailing `/`, no backslash, nothing unprintable."""
+    text = require_unambiguous_text(value)
+    if (
+        not text
+        or len(text) > MAX_GLOB
+        or not text.isprintable()
+        or "\\" in text
+        or text[0] == "/"
+        or text[-1] == "/"
+        or ".." in text.split("/")
+    ):
+        raise PydanticCustomError(
+            "bad_glob",
+            "write a path pattern from the repository root, such as docs/** or *.png, "
+            "with / between folders, no leading or trailing / and no `..`",
+        )
+    return text
+
+
+Glob = Annotated[
+    str,
+    BeforeValidator(parse_glob),
+    TypeInfo(
+        "path pattern",
+        f"up to {MAX_GLOB} characters, from the repository root; * and ? stay in one folder, "
+        "** crosses folders; no `..`, backslash, or leading or trailing /",
+    ),
 ]
 
 
@@ -286,13 +319,22 @@ class BearingConfig(RecordModel):
     )
     title_similarity: Similarity | None = optional(
         "How alike two risk titles must be, from 0.50 to 1.00, before lint warns (R12). "
-        "Left out means 0.85.",
+        "Left out means 0.85. Read from the default branch, so a change takes effect after it "
+        "merges.",
         proposal_name=True,
         proposal_type=True,
     )
     evidence_domains: EvidenceDomains | None = optional(
-        "Limits evidence links to listed hosts (R68). Left out means no limit.",
+        "Limits evidence links to listed hosts (R68). Left out means no limit. Read from the "
+        "default branch, so a change takes effect after it merges.",
         proposal_name=True,
+    )
+    binary_allow: Items[Glob] | None = optional(
+        "Paths from the repository root where a tracked binary file is allowed, such as "
+        "docs/readme/** (R14). Left out means none is allowed. Read from the default branch, so "
+        "a change takes effect after it merges.",
+        proposal_name=True,
+        proposal_type=True,
     )
 
 

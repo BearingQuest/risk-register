@@ -1,0 +1,3 @@
+error BRG-E109 docs/logo.png: This file is binary, and binary files are allowed only at the paths `binary_allow` lists.
+  Fix: Remove the file from the repository, or add its path to `binary_allow` in bearing.yaml in a pull request that merges first.
+1 error, 0 warnings in 1 record checked

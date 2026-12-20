@@ -100,7 +100,7 @@ def no_findings(register: RegisterLoad) -> Iterable[Finding]:
 
 @dataclass(frozen=True)
 class Rule:
-    """`why` is the one sentence of the message and may hold one `{field}` token.
+    """`why` is the one sentence of the message and may hold a `{field}` and an `{other}` token.
 
     A finding of a kind in `variants` uses that variant's sentence instead, and its Fix line when
     it has one. `detail` is more explanation that `brg explain` shows and a lint message never does.
@@ -184,6 +184,6 @@ def _check_variant(code: str, kind: str, variant: Variant) -> None:
     if variant.fix is not None and not variant.fix.strip():
         raise ValueError(f"{code} variant {kind!r} has an empty Fix text")
     try:
-        variant.why.format(field="x")
+        variant.why.format(field="x", other="x")
     except KeyError, IndexError, ValueError:
         raise ValueError(f"{code} variant {kind!r} has a sentence `format` can't fill") from None

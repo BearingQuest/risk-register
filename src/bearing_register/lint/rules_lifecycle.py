@@ -29,7 +29,7 @@ from bearing_register.schema.risk import Risk
 from bearing_register.yamlio.loader import Mapping, Node, Sequence
 
 
-def _line(tree: Mapping, path: Loc) -> int:
+def line_of(tree: Mapping, path: Loc) -> int:
     """The line of the deepest part of `path` the file has; the top of the file if none."""
     node: Node = tree
     line = tree.line
@@ -74,7 +74,7 @@ def required_fields_present(register: RegisterLoad) -> Iterable[Finding]:
             yield Finding(
                 "BRG-E200",
                 loaded.path,
-                _line(loaded.tree, item.path),
+                line_of(loaded.tree, item.path),
                 field_name(item.path),
                 "condition" if item.because == "condition" else "",
             )
@@ -122,12 +122,12 @@ def status_has_its_earlier_step(register: RegisterLoad) -> Iterable[Finding]:
             and record.id not in active
             and not unreadable
         ):
-            yield Finding("BRG-E201", loaded.path, _line(loaded.tree, ("status",)), "status")
+            yield Finding("BRG-E201", loaded.path, line_of(loaded.tree, ("status",)), "status")
         if status == "superseded" and record.superseded_by == record.id:
             yield Finding(
                 "BRG-E201",
                 loaded.path,
-                _line(loaded.tree, ("superseded_by",)),
+                line_of(loaded.tree, ("superseded_by",)),
                 "superseded_by",
                 "self",
             )

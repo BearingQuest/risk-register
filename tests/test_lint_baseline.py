@@ -21,7 +21,9 @@ runner = CliRunner()
 MAIN = "mode: live\ndefault_branch: main\n"
 BEARING = {"bearing.yaml": MAIN}
 RISK_THREE_PATH = "risks/R-0003-weak-backups.yaml"
-RISK_THREE = RISK.replace("R-0001", "R-0003")
+RISK_THREE = RISK.replace("R-0001", "R-0003").replace(
+    "Attacker signs in with a stolen password", "Backups cannot be restored after an attack"
+)
 OPTIONS = BaselineOptions()
 
 

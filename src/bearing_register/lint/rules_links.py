@@ -156,7 +156,7 @@ def link_host_is_canonical(register: RegisterLoad) -> Iterable[Finding]:
 
 
 def _outside_allow(register: RegisterLoad, action: EvidenceAction) -> Iterable[Finding]:
-    domains = register.bearing.evidence_domains if register.bearing else None
+    domains = register.governing.evidence_domains if register.governing else None
     if domains is None or domains.action != action:
         return
     allowed = set(domains.allow)
@@ -169,7 +169,12 @@ _ALLOW_DETAIL = (
     "Only evidence[].url is checked, and only when bearing.yaml sets evidence_domains. A host "
     "matches an entry exactly, so list every host: example.org doesn't cover docs.example.org, "
     "because a shared parent such as github.io would otherwise admit every tenant's pages. The "
-    "port is ignored."
+    "port is ignored. The list is read from bearing.yaml on the default branch, not from the "
+    "branch being linted, so a change to `evidence_domains` takes effect only after it merges: "
+    "adding an allowed host takes two pull requests, the list first and then the link. Only a "
+    "default branch with no bearing.yaml, or a folder with no git history, uses the branch's own "
+    "copy. If the default branch's bearing.yaml can't be loaded, or the comparison with it was "
+    "skipped, the check does not run and BRG-W301 (or BRG-E301) says so."
 )
 
 
@@ -179,7 +184,10 @@ _ALLOW_DETAIL = (
     title="Evidence link outside the allowed hosts",
     why="The evidence link at {field} points at a host that evidence_domains doesn't allow.",
     detail=f"{_ALLOW_DETAIL} It applies when evidence_domains.action is fail. {LIMIT}",
-    fix="Link to an allowed host, or add the host to evidence_domains.allow in bearing.yaml.",
+    fix=(
+        "Link to an allowed host, or add the host to evidence_domains.allow in bearing.yaml "
+        "in a pull request that merges first."
+    ),
     passing=_with_domains("fail", "https://example.org/report"),
     failing=_with_domains("fail", "https://other.example.net/report"),
 )
@@ -193,7 +201,10 @@ def evidence_link_is_allowed(register: RegisterLoad) -> Iterable[Finding]:
     title="Evidence link outside the allowed hosts",
     why="The evidence link at {field} points at a host that evidence_domains doesn't allow.",
     detail=f"{_ALLOW_DETAIL} It applies when evidence_domains.action is warn. {LIMIT}",
-    fix="Link to an allowed host, or add the host to evidence_domains.allow in bearing.yaml.",
+    fix=(
+        "Link to an allowed host, or add the host to evidence_domains.allow in bearing.yaml "
+        "in a pull request that merges first."
+    ),
     passing=_with_domains("warn", "https://example.org/report"),
     failing=_with_domains("warn", "https://other.example.net/report"),
 )

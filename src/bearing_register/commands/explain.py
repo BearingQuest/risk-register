@@ -51,9 +51,9 @@ def _example(label: str, files: Example) -> list[str]:
 def describe(rule: Rule) -> str:
     lines = [
         f"{rule.code}  {rule.severity}  {rule.title}",
-        f"Why: {rule.why.format(field='this field')}",
+        f"Why: {rule.why.format(field='this field', other='another file')}",
         *(
-            f"Why ({kind}): {variant.why.format(field='this field')}"
+            f"Why ({kind}): {variant.why.format(field='this field', other='another file')}"
             for kind, variant in rule.variants.items()
         ),
         *([f"Detail: {rule.detail}"] if rule.detail else []),

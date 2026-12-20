@@ -209,6 +209,7 @@ CONFIG_SETTLED_NAMES = {
         "categories",
         "title_similarity",
         "evidence_domains",
+        "binary_allow",
     ],
     "roles.yaml": ["roles", "approvals", "governance"],
     "appetite.yaml": ["default", "categories"],

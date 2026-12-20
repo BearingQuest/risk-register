@@ -176,11 +176,11 @@ def test_explain_a_known_code_in_any_spelling(spelling: str) -> None:
 
 
 def test_explain_an_unknown_code_suggests_close_matches_and_is_a_usage_error() -> None:
-    result = runner.invoke(app, ["explain", "E109"])
+    result = runner.invoke(app, ["explain", "E118"])
     assert result.exit_code == 2
     assert result.stdout == ""
     lines = result.stderr.splitlines()
-    assert lines[0] == "No rule BRG-E109."
+    assert lines[0] == "No rule BRG-E118."
     assert lines[1].startswith("Did you mean ")
     assert "BRG-E108" in lines[1]
     assert lines[-1] == "Run `brg explain --list` to see every rule."

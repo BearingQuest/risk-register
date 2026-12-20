@@ -223,3 +223,105 @@ def test_mitigate_without_actions_owner_or_milestones_is_missing() -> None:
 def test_field_names_write_list_positions_in_brackets() -> None:
     assert field_name(("treatment", "actions", 0, "owner")) == "treatment.actions[0].owner"
     assert field_name(("category",)) == "category"
+
+
+# -- the sequence half of R40: which status moves are allowed (BRG-E202) -------------------------
+
+CONTROL, ACCEPTANCE = RecordType.CONTROL, RecordType.ACCEPTANCE
+TERMINAL = ("closed", "superseded")
+# Written out by hand, not derived from TIERS, so the rule and the table are checked against a
+# second statement of the same decision (the 1 Dec answer in docs/plans/m1.md).
+EXPECTED_MOVES: dict[RecordType, dict[str, set[str]]] = {
+    RISK: {
+        "identified": {"assessing", *TERMINAL},
+        "assessing": {"active", *TERMINAL},
+        "active": {"accepted", "monitored", *TERMINAL},
+        "accepted": {"active", *TERMINAL},
+        "monitored": {"active", *TERMINAL},
+        "closed": set(),
+        "superseded": set(),
+    },
+    ISSUE: {"open": set(TERMINAL), "closed": set(), "superseded": set()},
+    FINDING: {"open": set(TERMINAL), "closed": set(), "superseded": set()},
+    CONTROL: {
+        "planned": {"active", *TERMINAL},
+        "active": set(TERMINAL),
+        "closed": set(),
+        "superseded": set(),
+    },
+    ACCEPTANCE: {"active": set(TERMINAL), "closed": set(), "superseded": set()},
+}
+
+
+def test_the_expected_table_names_every_status_of_every_type() -> None:
+    assert {record_type: set(moves) for record_type, moves in EXPECTED_MOVES.items()} == {
+        record_type: {status for tier in tiers for status in tier}
+        for record_type, tiers in lifecycle.TIERS.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("record_type", "before", "after"),
+    [
+        (record_type, before, after)
+        for record_type, moves in EXPECTED_MOVES.items()
+        for before in moves
+        for after in moves
+    ],
+)
+def test_every_pair_of_statuses_is_allowed_exactly_as_the_table_says(
+    record_type: RecordType, before: str, after: str
+) -> None:
+    expected = before == after or after in EXPECTED_MOVES[record_type][before]
+    assert lifecycle.allowed(record_type, before, after) is expected
+
+
+@pytest.mark.parametrize("record_type", list(EXPECTED_MOVES))
+def test_closed_cannot_become_superseded(record_type: RecordType) -> None:
+    assert not lifecycle.allowed(record_type, "closed", "superseded")
+
+
+@pytest.mark.parametrize("record_type", list(EXPECTED_MOVES))
+def test_superseded_cannot_become_closed(record_type: RecordType) -> None:
+    assert not lifecycle.allowed(record_type, "superseded", "closed")
+
+
+@pytest.mark.parametrize(("record_type", "status"), ALL_STATUSES)
+def test_nothing_leaves_a_terminal_status_and_staying_put_is_not_a_move(
+    record_type: RecordType, status: str
+) -> None:
+    assert lifecycle.allowed(record_type, status, status)
+    if status in TERMINAL:
+        for other in EXPECTED_MOVES[record_type]:
+            assert lifecycle.allowed(record_type, status, other) is (other == status)
+
+
+def test_a_risk_goes_back_to_active_from_accepted_or_monitored_only() -> None:
+    assert lifecycle.allowed(RISK, "accepted", "active")
+    assert lifecycle.allowed(RISK, "monitored", "active")
+    for before in ("identified", "assessing"):
+        assert not lifecycle.allowed(RISK, "active", before)
+    assert not lifecycle.allowed(RISK, "accepted", "monitored")
+    assert not lifecycle.allowed(RISK, "monitored", "accepted")
+    assert not lifecycle.allowed(RISK, "accepted", "assessing")
+
+
+def test_a_step_cannot_skip_a_tier() -> None:
+    assert not lifecycle.allowed(RISK, "identified", "active")
+    assert not lifecycle.allowed(RISK, "identified", "accepted")
+    assert not lifecycle.allowed(RISK, "assessing", "accepted")
+    assert lifecycle.allowed(CONTROL, "planned", "active")
+
+
+def test_a_status_the_type_does_not_have_is_an_error_not_a_move() -> None:
+    with pytest.raises(ValueError, match="no status"):
+        lifecycle.allowed(ISSUE, "open", "accepted")
+    with pytest.raises(ValueError, match="no status"):
+        lifecycle.allowed(ISSUE, "planned", "closed")
+
+
+def test_every_back_move_names_statuses_the_type_has() -> None:
+    for record_type, moves in lifecycle.BACK.items():
+        statuses = {status for tier in lifecycle.TIERS[record_type] for status in tier}
+        for before, afters in moves.items():
+            assert {before, *afters} <= statuses
