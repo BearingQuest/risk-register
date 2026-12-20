@@ -51,6 +51,8 @@ class Baseline:
     same IDs to their object IDs, for reading the blobs. `tip_facts` and `base_facts` hold what the
     blobs say, for the IDs whose blob could be read and loaded; the others are absent.
     `tip_bearing` is what the tip holds at `bearing.yaml`: `ABSENT`, `UNREADABLE` or an object ID.
+    `has_history` is false only for a folder that is not in a git repository, which has no default
+    branch to read the settings that loosen a check from.
     """
 
     state: Literal["compared", "skipped"]
@@ -62,6 +64,7 @@ class Baseline:
     tip_facts: Mapping[RecordId, RecordFacts] = field(default_factory=_empty, repr=False)
     base_facts: Mapping[RecordId, RecordFacts] = field(default_factory=_empty, repr=False)
     tip_bearing: str = ABSENT
+    has_history: bool = True
 
 
 def _blobs(output: bytes) -> Iterator[tuple[str, str]]:

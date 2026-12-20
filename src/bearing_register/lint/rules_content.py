@@ -70,7 +70,9 @@ def _tree(*pairs: tuple[str, str], bearing: str = MAIN_BEARING) -> dict[str, str
         "two new records on one branch are compared with each other, so a similar pair gets a "
         "finding each. The titles are normalised (Unicode NFKC, case-folded, spaces collapsed) "
         "and compared with Python's `difflib`; the finding is at or above `title_similarity` in "
-        "bearing.yaml, 0.85 when it is left out, and names the closest record by its file path. "
+        "bearing.yaml on the default branch (not the branch being linted, so a change takes effect "
+        "after it merges), 0.85 when it is left out there, and names the closest record by its "
+        "file path; a default branch with no bearing.yaml yet uses the branch's own. "
         "The check is a hint: two titles can differ and still describe one risk, and two "
         "similar titles can describe two. It is skipped when the comparison with the default "
         "branch was skipped."
@@ -80,7 +82,7 @@ def similar_titles(register: RegisterLoad) -> Iterable[Finding]:
     baseline = register.baseline
     if baseline is None or baseline.state != "compared":
         return
-    configured = register.bearing.title_similarity if register.bearing else None
+    configured = register.governing.title_similarity if register.governing else None
     threshold = Fraction(DEFAULT_SIMILARITY if configured is None else configured)
     working = {loaded.record.id for loaded in register.records}
     others: list[tuple[str, str]] = [

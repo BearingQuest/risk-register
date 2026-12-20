@@ -34,7 +34,7 @@ def resolve(root: Path, bearing: BearingConfig | None, options: BaselineOptions)
     repository. What the blobs say is added by `lint.content.read_content`."""
     skipped = Baseline("skipped", required=options.require)
     if not git.is_repository(root):
-        return skipped
+        return Baseline("skipped", required=options.require, has_history=False)
     if not git.has_commits(root):
         # A branch with no commits yet: nothing is deleted and nothing collides. Detached with no
         # commit can't happen, so anything else is a repository we can't read.

@@ -19,6 +19,7 @@ blame.
 
 from contextlib import suppress
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from bearing_register.schema.common import plain_tree
 from bearing_register.schema.config import (
     AppetiteConfig,
     BearingConfig,
+    EvidenceDomains,
     RolesConfig,
     adopter_category_ids,
 )
@@ -178,6 +180,30 @@ class ParsedFile:
 
 
 @dataclass(frozen=True)
+class GovernedSettings:
+    """The `bearing.yaml` settings that loosen a check: the host limit for evidence links (E405,
+    W405), the title threshold (W120) and the paths that may hold a binary file (E109).
+
+    A pull request can edit its own `bearing.yaml`, so when git can say what the default branch
+    has, these come from there, not from the branch being linted; `lint.content.read_content`
+    makes that choice. A setting that is absent is absent: no host limit, the default threshold,
+    no binary file allowed.
+    """
+
+    evidence_domains: EvidenceDomains | None = None
+    title_similarity: Decimal | None = None
+    binary_allow: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, config: BearingConfig | None) -> GovernedSettings:
+        if config is None:
+            return cls()
+        return cls(
+            config.evidence_domains, config.title_similarity, tuple(config.binary_allow or ())
+        )
+
+
+@dataclass(frozen=True)
 class RegisterLoad:
     """Records, config and problems, in a stable order.
 
@@ -191,6 +217,9 @@ class RegisterLoad:
     record IDs, which `lint` adds after loading; it is `None` when no comparison was asked for.
     `binary_files` is the paths of the binary files HEAD tracks outside the allow-list, which
     `lint` adds with the baseline; it is `None` when they were not looked for or could not be read.
+    `governing` is where the settings that loosen a check come from: the working tree's
+    `bearing.yaml` as loaded, until `lint` swaps in the default branch's; `None` means they could
+    not be determined, and the checks that need them do not run.
     """
 
     records: tuple[LoadedRecord, ...]
@@ -204,6 +233,7 @@ class RegisterLoad:
     names: tuple[str, ...] = ()
     baseline: Baseline | None = None
     binary_files: tuple[str, ...] | None = None
+    governing: GovernedSettings | None = field(default_factory=GovernedSettings)
 
 
 _FOLDER_ORDER = {record_type.folder: index for index, record_type in enumerate(RecordType)}
@@ -280,6 +310,7 @@ def load_register(root: Path) -> RegisterLoad:
         frozenset(file_ids),
         tuple(trees),
         tuple(names),
+        governing=GovernedSettings.of(bearing),
     )
 
 

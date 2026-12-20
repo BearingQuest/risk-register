@@ -33,7 +33,9 @@ RISK_THREE = RISK.replace("R-0001", "R-0003").replace(
 RISK_TWO_RENAMED_PATH = "risks/R-0002-password-reuse.yaml"
 
 SKIPPED = (
-    "the check for reused IDs (BRG-E106) and the check for deleted records (BRG-E310) did not run"
+    "the checks that compare with it (BRG-E106, BRG-E310, BRG-W120, BRG-E202 and BRG-E109) did "
+    "not run, and nor did the evidence-host checks (BRG-E405 and BRG-W405) unless the folder has "
+    "no git history"
 )
 SKIPPED_DETAIL = (
     "The default branch is named by `--default-branch`, else by the remote's HEAD, else by "
@@ -41,8 +43,11 @@ SKIPPED_DETAIL = (
     "it. The comparison is skipped when no folder is a git repository, when no source names a "
     "branch, when the branch is not in this copy (a shallow checkout, or a remote that lacks it) "
     "or when it shares no history with this branch. A repository with no commits yet has nothing "
-    "to compare and passes. Nothing is fetched: fetch the default branch and its history first, "
-    "for example with a full checkout in CI."
+    "to compare and passes. The settings that loosen a check (`evidence_domains`, "
+    "`title_similarity` and `binary_allow`) are read from bearing.yaml on the default branch, so "
+    "BRG-E405 and BRG-W405 wait for the comparison too; only a folder that is not in a git "
+    "repository runs them on its own bearing.yaml. Nothing is fetched: fetch the default branch "
+    "and its history first, for example with a full checkout in CI."
 )
 SKIPPED_FIX = (
     "Make the default branch's full history available, or name it with `--default-branch`, "

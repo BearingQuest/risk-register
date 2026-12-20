@@ -80,7 +80,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     superseded by itself), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
     each reads the link fields of the records that loaded through `core/links.py`; a finding names
     the field, never the link or its host; the first warning rules; also each `scheme://` link
-    inside a free-text field), `rules_text.py` (E410: every value and key of every parsed file and
+    inside a free-text field; E405 and W405 read `evidence_domains` from `register.governing`, the
+    default branch's, and do not run when it is undetermined), `rules_text.py` (E410: every value and key of every parsed file and
     every record file name; W411 and W420: the free-text fields of the records that loaded,
     `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
     `baseline.py` (reads the default branch through `git.py` into a `Baseline`: `BaselineOptions`,
@@ -88,9 +89,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     then `default_branch` in bearing.yaml, last because a pull request can edit it),
     `content.py` (what the default branch's records say and which tracked files are binary, from one
     `read_blobs` read; `read_facts` loads a blob like a working-tree file and a blob that fails is
-    left out; `binary_allow` comes from the default branch's `bearing.yaml`, never the branch's own,
-    and only a tip with none falls back to the working tree's; a failed read, or a tip
-    `bearing.yaml` that does not load, skips the baseline), `rules_content.py` (W120: a new record's title is
+    left out; the settings that loosen a check (`binary_allow`, `evidence_domains`,
+    `title_similarity`: `GovernedSettings`, `register.governing`) come from the default branch's
+    `bearing.yaml`, never the branch's own, and only a tip with none, or a folder with no git
+    history, uses the working tree's; a failed read, or a tip `bearing.yaml` that does not load,
+    skips the baseline and the checks that need the settings), `rules_content.py` (W120: a new record's title is
     close to another's, naming the closest file; E202: a status move `allowed` does not permit,
     against the merge-base; E109: a tracked binary file outside the default branch's `binary_allow`; a finding names a
     file, a field or a second path, never a title, status or content),

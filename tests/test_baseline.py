@@ -88,7 +88,7 @@ def test_parse_tree_keeps_the_first_path_when_two_files_hold_one_id() -> None:
 
 
 def test_a_folder_that_is_not_a_repository_is_skipped(tmp_path: Path) -> None:
-    assert resolve(tmp_path, None, NOTHING) == Baseline("skipped")
+    assert resolve(tmp_path, None, NOTHING) == Baseline("skipped", has_history=False)
 
 
 def test_the_required_flag_is_carried_into_a_skipped_baseline(tmp_path: Path) -> None:

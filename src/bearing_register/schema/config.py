@@ -319,12 +319,14 @@ class BearingConfig(RecordModel):
     )
     title_similarity: Similarity | None = optional(
         "How alike two risk titles must be, from 0.50 to 1.00, before lint warns (R12). "
-        "Left out means 0.85.",
+        "Left out means 0.85. Read from the default branch, so a change takes effect after it "
+        "merges.",
         proposal_name=True,
         proposal_type=True,
     )
     evidence_domains: EvidenceDomains | None = optional(
-        "Limits evidence links to listed hosts (R68). Left out means no limit.",
+        "Limits evidence links to listed hosts (R68). Left out means no limit. Read from the "
+        "default branch, so a change takes effect after it merges.",
         proposal_name=True,
     )
     binary_allow: Items[Glob] | None = optional(
