@@ -36,7 +36,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
-    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path
+    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path;
+    the writers (`create_record`, `replace_record`) take only an `Emitted` and refuse anything else
+    before a file is opened; there is no config writer yet
   - `git.py` - the only module in `src/` that starts a process: `_git` runs `rev-parse`, `merge-base`,
     `symbolic-ref`, `ls-tree` and `cat-file` and nothing else, with a fixed argument list, no shell,
     a timeout, `-c core.fsmonitor=false`, refs and object IDs validated, and a built environment
@@ -69,9 +71,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `read_bytes`, from a fixed allow-list of names)
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
     line and quote style; no aliases, tags, merge keys or duplicate keys) and `emitter.py`: the one
-    way brg writes a record or config file (`emit(model)`: canonical bytes, free text always
-    double-quoted, the E410 set refused, `computed` never written, nothing over `MAX_BYTES`; no
-    I/O, no PyYAML)
+    way brg writes a record or config file (`emit(model)` returns an `Emitted`, read through
+    `.content`: canonical bytes, free text always double-quoted, the E410 set refused, `computed`
+    never written, nothing over `MAX_BYTES`; no I/O, no PyYAML). Only `emit` can make an `Emitted`
+    (a module-private token; a guardrail, not a guarantee)
   - `prompts.py` - `Prompter` (`choice`, `text`, `confirm`) with `StdinPrompter` and
     `ScriptedPrompter`; answers trimmed, length-limited (500; 4,000 for "what could happen") and
     refused if E410 would flag them, three tries a question; refuses to start with no terminal;
@@ -137,12 +140,14 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     packaged-data read in `data/__init__.py`, and the one `open` in `sha256_hex`); keeps network
     imports out of `src/` (`NETWORK_EXCEPTIONS`, empty) and process starts out of `src/` except
     `git.py` (by import, by `importlib.import_module` or `__import__` with a string, by `os` or
-    `pty` call); keeps PyYAML in `yamlio/loader.py` and the register writers (`create_record`,
-    `replace_record`) in modules that import `yamlio/emitter.py`
+    `pty` call); keeps PyYAML in `yamlio/loader.py`, every `RegisterFs` method with a `data`
+    parameter annotated `Emitted`, and `Emitted` and its token out of every other module in `src/`
+    (a call, a mention of `_TOKEN`, a `__new__` that has `Emitted` as argument or receiver)
   - `test_emitter.py` - the canonical writer: the round trip over both fixture sets (equal model,
     identical bytes, through `parse_file`), a hand-written expected file, every value type, the
     hostile-string table, the three line breaks as ASCII escapes (bytes), every E410 class
-    refused, keys, `computed`, the size limit
+    refused, keys, `computed`, the size limit, and `Emitted` (no token, no change, no content in
+    its `repr`)
   - `test_prompts.py` - the prompt layer: trimming, limits, E410, the attempt limit, numbers and
     yes or no, no refused answer in any output or log, end of input and Ctrl-C as exit 130, no
     terminal as exit 2
@@ -152,7 +157,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     free text end to end (a value, a key, a file that failed its model, a config file, a file name;
     the layer for each character class; a canary in no output or log)
   - `test_ids.py`, `test_slug.py`, `test_registerfs.py` - IDs, slugs and file names, and the safe
-    file-access layer (symlinks, FIFOs, size cap, failed writes; `read_config` for the config files)
+    file-access layer (symlinks, FIFOs, size cap, failed writes; `read_config` for the config files;
+    bytes, `bytearray`, `str` and `None` refused by both writers with nothing created or changed)
   - `test_scales.py` - the likelihood anchors and impact bands: every boundary, open top bands,
     refusals, no `float`
   - `test_yaml_loader.py` - the strict loader: what it keeps as text and what it refuses
@@ -187,6 +193,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `run_example` lints an example, building the repository first for a `GitExample`;
     `conftest.py` adds `--update-golden`
   - `_records.py` - helpers the record tests share
+  - `_emitted.py` - `forge_emitted_for_tests`: an `Emitted` that `emit` did not make, for tests of
+    the writers only
   - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
     and the NOTICE contents
   - `test_git.py`, `test_baseline.py`, `test_lint_baseline.py` - `git.py` (an argv recorder: every

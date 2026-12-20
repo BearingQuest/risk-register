@@ -16,6 +16,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import final
 
 from pydantic import BaseModel
 
@@ -33,6 +34,42 @@ _LINE_BREAKS = str.maketrans({"\u2028": "\\u2028", "\u2029": "\\u2029", "\x85": 
 
 type Entry = tuple[str, str, object]  # the key as written, its field path, its value
 
+# Held by this module alone: only `emit` can make an `Emitted`.
+_TOKEN = object()
+
+
+@final
+class Emitted:
+    """The bytes of a register file that `emit` made. `RegisterFs` writes nothing else.
+
+    A guardrail, not a guarantee. The constructor wants a module-private token and raises
+    `TypeError` without it, the object can't be changed, and the writers' parameters are typed
+    `Emitted` (mypy strict) and checked at run time, with an architecture test that nothing else
+    in `src/` constructs one or names the token. Python can't stop `object.__new__(Emitted)` or
+    a determined caller; the three layers make a slip loud, not a bypass impossible.
+    """
+
+    __slots__ = ("_content",)
+    _content: bytes
+
+    def __init__(self, content: bytes, token: object) -> None:
+        if token is not _TOKEN:
+            raise TypeError("only emit() makes an Emitted")
+        object.__setattr__(self, "_content", content)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("an Emitted can't be changed")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("an Emitted can't be changed")
+
+    @property
+    def content(self) -> bytes:
+        return self._content
+
+    def __repr__(self) -> str:
+        return f"Emitted({len(self._content)} bytes)"
+
 
 def double_quoted(text: str) -> str:
     """The text as one double-quoted YAML literal on one line.
@@ -43,7 +80,7 @@ def double_quoted(text: str) -> str:
     return json.dumps(text, ensure_ascii=False).translate(_LINE_BREAKS)
 
 
-def emit(model: BaseModel) -> bytes:
+def emit(model: BaseModel) -> Emitted:
     """The canonical file for a record or config model, or raise `EmitError`."""
     lines: list[str] = []
     for key, path, value in _model_entries(model, ""):
@@ -51,7 +88,7 @@ def emit(model: BaseModel) -> bytes:
     data = ("\n".join(lines) + "\n").encode("utf-8")
     if len(data) > MAX_BYTES:
         raise EmitError("", f"the file would be larger than {MAX_BYTES // 1024} KiB")
-    return data
+    return Emitted(data, _TOKEN)
 
 
 def _join(path: str, name: str) -> str:

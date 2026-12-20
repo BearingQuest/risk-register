@@ -28,7 +28,7 @@ from bearing_register.schema.config import (
 )
 from bearing_register.schema.risk import ALLOW_COMPUTED, FairRange, Risk
 from bearing_register.schema.taxonomy import CATEGORY_IDS
-from bearing_register.yamlio.emitter import NEVER_WRITTEN, double_quoted, emit
+from bearing_register.yamlio.emitter import NEVER_WRITTEN, Emitted, double_quoted, emit
 from bearing_register.yamlio.loader import MAX_BYTES, Scalar, is_ambiguous_plain, load_mapping
 
 CONFIG = Path(__file__).parent / "fixtures" / "config"
@@ -100,10 +100,10 @@ def load_record(record_type: RecordType, kind: str = "minimal") -> BaseModel:
 
 def round_trip(model: BaseModel, model_type: type[BaseModel], context: dict | None = None) -> bytes:
     """Emit, reload through the register's path, check it equal and byte-stable; give the bytes."""
-    data = emit(model)
+    data = emit(model).content
     again = reload(model_type, data, context)
     assert again == model
-    assert emit(again) == data
+    assert emit(again).content == data
     return data
 
 
@@ -130,7 +130,7 @@ def test_every_config_fixture_round_trips_to_an_equal_model_and_identical_bytes(
 
 
 def test_the_full_fixtures_use_every_nesting_shape_so_the_property_is_not_trivial() -> None:
-    data = emit(load_record(RecordType.RISK, "full")).decode()
+    data = emit(load_record(RecordType.RISK, "full")).content.decode()
     assert "\n      milestones:\n        - description:" in data  # list in list item in mapping
     assert "\n    fair:\n      frequency_per_year:\n        minimum:" in data  # nested models
     assert "\ntriggers:\n  - " in data  # list of text
@@ -154,7 +154,7 @@ MINIMAL_RISK = (
 
 
 def test_the_minimal_risk_emits_the_bytes_written_by_hand() -> None:
-    assert emit(load_record(RecordType.RISK)) == MINIMAL_RISK
+    assert emit(load_record(RecordType.RISK)).content == MINIMAL_RISK
 
 
 SHAPES_IN = """vendor_dependency: false
@@ -232,18 +232,18 @@ vendor_dependency: false
 
 def test_every_nesting_shape_is_written_as_laid_out_by_hand_in_the_models_field_order() -> None:
     model = reload(Risk, SHAPES_IN.encode())
-    assert emit(model) == SHAPES_OUT
+    assert emit(model).content == SHAPES_OUT
 
 
 def test_the_output_has_no_bom_no_carriage_return_and_one_final_newline() -> None:
-    data = emit(load_record(RecordType.RISK, "full"))
+    data = emit(load_record(RecordType.RISK, "full")).content
     assert not data.startswith(b"\xef\xbb\xbf")
     assert b"\r" not in data
     assert data.endswith(b"\n") and not data.endswith(b"\n\n")
 
 
 def test_unset_optional_fields_are_left_out() -> None:
-    data = emit(load_record(RecordType.RISK)).decode()
+    data = emit(load_record(RecordType.RISK)).content.decode()
     assert set(line.split(":")[0] for line in data.splitlines()) == {
         "id",
         "type",
@@ -282,7 +282,7 @@ def test_every_enum_word_is_a_safe_identifier_so_it_is_written_plain() -> None:
 
 def test_bool_is_written_before_int_and_enums_before_text() -> None:
     model = reload(Risk, SHAPES_IN.encode().replace(b"false", b"true"))
-    lines = emit(model).decode().splitlines()
+    lines = emit(model).content.decode().splitlines()
     assert "vendor_dependency: true" in lines
     assert "type: threat" in lines  # an enum is a str too, but is not quoted
     assert "horizon_months: 12" in lines
@@ -290,7 +290,7 @@ def test_bool_is_written_before_int_and_enums_before_text() -> None:
 
 def test_a_decimal_keeps_its_digits_and_never_takes_an_exponent() -> None:
     def written(value: Decimal) -> str:
-        data = emit(FairRange.model_construct(minimum=value)).decode()
+        data = emit(FairRange.model_construct(minimum=value)).content.decode()
         assert data.startswith("minimum: ")
         return data.removeprefix("minimum: ").strip()
 
@@ -311,10 +311,10 @@ def test_negative_zero_is_written_as_zero_and_loads_back_equal_with_identical_by
 
 
 def round_trip_range(model: FairRange) -> bytes:
-    data = emit(model)
+    data = emit(model).content
     again = reload(FairRange, data)
     assert again.minimum == model.minimum  # -0 == 0
-    assert emit(again) == data
+    assert emit(again).content == data
     return data
 
 
@@ -364,7 +364,7 @@ def test_models_and_mappings_inside_lists_and_empty_ones_are_written_by_the_same
         extra={"no": "v"},
         nothing=Row(),
     )
-    assert emit(holder) == (
+    assert emit(holder).content == (
         b'rows:\n  - {}\n  - a: "x"\n    b:\n      k: "v"\n'
         b'dicts:\n  - {}\n  - "yes": "v"\n    k2: "w"\n'
         b'extra:\n  "no": "v"\nnothing: {}\n'
@@ -469,15 +469,15 @@ def test_a_role_key_another_yaml_tool_would_misread_is_quoted_and_loads_without_
 
 
 def test_a_safe_key_is_written_plain() -> None:
-    data = emit(load_record(RecordType.RISK)).decode()
+    data = emit(load_record(RecordType.RISK)).content.decode()
     assert data.startswith("id: ")
     assert '"id"' not in data
 
 
 def test_keys_that_are_not_identifiers_are_quoted() -> None:
-    assert emit(Holder(rows=(), dicts=(), extra={"a b": "v", "7up": "v"}, nothing=Row())) == (
-        b'rows: []\ndicts: []\nextra:\n  "a b": "v"\n  "7up": "v"\nnothing: {}\n'
-    )
+    assert emit(
+        Holder(rows=(), dicts=(), extra={"a b": "v", "7up": "v"}, nothing=Row())
+    ).content == (b'rows: []\ndicts: []\nextra:\n  "a b": "v"\n  "7up": "v"\nnothing: {}\n')
 
 
 # -- the E410 refusal ------------------------------------------------------------------------------
@@ -507,7 +507,7 @@ def test_the_three_line_breaks_are_refused_by_emit_as_well_as_escaped_by_the_quo
 
 def test_a_tab_and_a_newline_are_not_refused() -> None:
     changed = load_record(RecordType.RISK).model_copy(update={"title": "a\tb\nc"})
-    assert b'title: "a\\tb\\nc"\n' in emit(changed)
+    assert b'title: "a\\tb\\nc"\n' in emit(changed).content
 
 
 def test_a_refused_key_is_named_as_a_key_and_never_shown() -> None:
@@ -534,7 +534,7 @@ def test_a_refused_list_entry_is_named_by_its_place() -> None:
 
 def test_computed_is_never_written() -> None:
     assert {"computed"} == NEVER_WRITTEN
-    assert b"computed" not in emit(load_record(RecordType.RISK, "full"))
+    assert b"computed" not in emit(load_record(RecordType.RISK, "full")).content
 
 
 def test_a_set_computed_block_is_refused_and_not_written() -> None:
@@ -552,7 +552,7 @@ def sized(total: int) -> Risk:
     base = load_record(RecordType.RISK)
     triggers: list[str] = []
     while True:
-        remaining = total - len(emit(base.model_copy(update={"triggers": (*triggers, "")})))
+        remaining = total - len(emit(base.model_copy(update={"triggers": (*triggers, "")})).content)
         if remaining <= 4000:
             triggers.append("x" * remaining)
             return base.model_copy(update={"triggers": tuple(triggers)})
@@ -561,8 +561,8 @@ def sized(total: int) -> Risk:
 
 def test_a_file_of_exactly_the_loader_limit_is_written() -> None:
     model = sized(MAX_BYTES)
-    assert len(emit(model)) == MAX_BYTES
-    assert reload(Risk, emit(model)) == model
+    assert len(emit(model).content) == MAX_BYTES
+    assert reload(Risk, emit(model).content) == model
 
 
 def test_a_file_one_byte_over_the_loader_limit_is_refused() -> None:
@@ -570,3 +570,42 @@ def test_a_file_one_byte_over_the_loader_limit_is_refused() -> None:
         emit(sized(MAX_BYTES + 1))
     assert caught.value.path == ""
     assert "256 KiB" in str(caught.value)
+
+
+# -- the Emitted type --------------------------------------------------------------------------
+
+
+def test_emit_returns_an_emitted_that_holds_the_bytes() -> None:
+    written = emit(load_record(RecordType.RISK))
+    assert isinstance(written, Emitted)
+    assert written.content == MINIMAL_RISK
+
+
+@pytest.mark.parametrize("token", [None, object(), b"", 0, "token"])
+def test_an_emitted_can_not_be_made_without_the_modules_token(token: object) -> None:
+    with pytest.raises(TypeError, match="only emit"):
+        Emitted(b"x", token)
+
+
+def test_an_emitted_needs_a_token_argument_at_all() -> None:
+    with pytest.raises(TypeError):
+        Emitted(b"x")  # type: ignore[call-arg]
+
+
+def test_an_emitted_can_not_be_changed() -> None:
+    written = emit(load_record(RecordType.RISK))
+    with pytest.raises(AttributeError):
+        written._content = b"other"  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        written.content = b"other"  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        del written._content
+    with pytest.raises(AttributeError):
+        written.extra = 1  # type: ignore[attr-defined]
+    assert written.content == MINIMAL_RISK
+
+
+def test_an_emitted_shows_its_size_and_never_its_content() -> None:
+    written = emit(load_record(RecordType.RISK))
+    assert repr(written) == f"Emitted({len(MINIMAL_RISK)} bytes)"
+    assert "Attacker" not in repr(written)

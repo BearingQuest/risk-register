@@ -2,10 +2,15 @@
 register file I/O stays in registerfs.py."""
 
 import ast
+import inspect
 import sys
+import typing
 from pathlib import Path
 
 import pytest
+
+from bearing_register.registerfs import RegisterFs
+from bearing_register.yamlio.emitter import Emitted
 
 CORE = Path(__file__).resolve().parents[1] / "src/bearing_register/core"
 # core may use the shared error types and its own package, nothing else here.
@@ -532,40 +537,63 @@ def test_the_process_exception_is_one_file_and_no_other() -> None:
     assert other != PROCESS_STARTER
 
 
-# brg writes record and config files only through yamlio/emitter.py (AGENTS.md). Two guards: no
-# module but the loader imports PyYAML, so nothing can use its dump functions; and the calls that
-# put bytes in a register (`RegisterFs.create_record`, `replace_record`) are made only from modules
-# that import the emitter. The second proves a writer imports the emitter, not that every byte it
-# writes came from `emit`; the first closes the other way to produce YAML.
+# brg writes record and config files only through yamlio/emitter.py (AGENTS.md), enforced by type.
+# `emit` returns an `Emitted`, only `emit` can make one, and `RegisterFs`'s writers take nothing
+# else. Three tests: no module but the loader imports PyYAML (so nothing can use its dump); every
+# writer's `data` parameter is annotated `Emitted` (mypy then refuses bytes at a call); and nothing
+# in src/ outside the emitter constructs an `Emitted` or names its token. A guardrail, not a
+# guarantee: Python can't stop a determined caller, and the runtime `isinstance` check in
+# registerfs.py is the fourth layer, for callers mypy doesn't see (tests/test_registerfs.py).
 YAML_READER = "yamlio/loader.py"
-EMITTER_MODULE = "bearing_register.yamlio.emitter"
-WRITER_CALLS = frozenset({"create_record", "replace_record"})
-# Modules besides registerfs.py that may call a writer without importing the emitter. Empty.
-WRITER_EXCEPTIONS: frozenset[str] = frozenset()
+EMITTER_FILE = "yamlio/emitter.py"
+EMITTED = "Emitted"
+GUARD_NAME = "_TOKEN"
 
 
 def yaml_imports(source: str) -> list[str]:
     return [module for module in referenced_modules(source) if is_under(module, ("yaml",))]
 
 
-def writer_calls(source: str) -> list[str]:
-    calls: list[str] = []
+def names_emitted(node: ast.AST) -> bool:
+    """True for a plain `Emitted` and for `module.Emitted`."""
+    return (isinstance(node, ast.Name) and node.id == EMITTED) or (
+        isinstance(node, ast.Attribute) and node.attr == EMITTED
+    )
+
+
+def stray_emitted_uses(source: str) -> list[str]:
+    """Ways a module could make an `Emitted` or get at the token: a call of `Emitted`, any
+    mention of `_TOKEN` (name, attribute or import), and a `__new__` call that has `Emitted` as an
+    argument or as the receiver. An annotation or `isinstance(x, Emitted)` is not one; nor is the
+    `__new__` of any other class."""
+    found: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):
             func = node.func
             name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-            if name in WRITER_CALLS:
-                calls.append(name)
-    return calls
+            if name == EMITTED:
+                found.append("call of Emitted")
+            if name == "__new__" and (
+                any(names_emitted(arg) for arg in node.args)
+                or (isinstance(func, ast.Attribute) and names_emitted(func.value))
+            ):
+                found.append("__new__ of Emitted")
+        elif (
+            (isinstance(node, ast.Name) and node.id == GUARD_NAME)
+            or (isinstance(node, ast.Attribute) and node.attr == GUARD_NAME)
+            or (isinstance(node, ast.alias) and node.name.split(".")[-1] == GUARD_NAME)
+        ):
+            found.append("the token")
+    return found
 
 
-def imports_emitter(source: str) -> bool:
-    return any(is_under(module, (EMITTER_MODULE,)) for module in referenced_modules(source))
-
-
-def writer_offences(source: str) -> list[str]:
-    """Writer calls in a module that doesn't import the emitter."""
-    return [] if imports_emitter(source) else writer_calls(source)
+def data_annotations(cls: type) -> dict[str, object]:
+    """The resolved annotation of the `data` parameter of each public method that has one."""
+    return {
+        name: typing.get_type_hints(member).get("data")
+        for name, member in inspect.getmembers(cls, inspect.isfunction)
+        if not name.startswith("_") and "data" in inspect.signature(member).parameters
+    }
 
 
 def test_only_the_loader_imports_pyyaml() -> None:
@@ -578,19 +606,67 @@ def test_only_the_loader_imports_pyyaml() -> None:
     assert yaml_imports(src_sources()[YAML_READER])
 
 
-def test_the_register_writers_are_called_only_from_modules_that_import_the_emitter() -> None:
+def test_every_register_writer_takes_an_emitted() -> None:
+    annotated = data_annotations(RegisterFs)
+    assert {"create_record", "replace_record"} <= set(annotated)
+    assert all(hint is Emitted for hint in annotated.values()), annotated
+
+
+def test_the_signature_check_fails_for_a_writer_typed_bytes() -> None:
+    class Loose:
+        def write(self, data: bytes) -> None: ...
+
+        def read(self, name: str) -> bytes: ...
+
+    assert data_annotations(Loose) == {"write": bytes}
+
+
+def test_nothing_in_src_outside_the_emitter_makes_an_emitted_or_names_the_token() -> None:
     offenders = {
-        name: calls
+        name: uses
         for name, source in src_sources().items()
-        if name != "registerfs.py"
-        and name not in WRITER_EXCEPTIONS
-        and (calls := writer_offences(source))
+        if name != EMITTER_FILE and (uses := stray_emitted_uses(source))
     }
-    assert not offenders, f"a register writer called without the emitter: {offenders}"
+    assert not offenders, f"an Emitted made outside the emitter: {offenders}"
 
 
-def test_the_writer_exceptions_are_empty_today() -> None:
-    assert frozenset() == WRITER_EXCEPTIONS
+def test_the_emitter_itself_is_what_the_scan_would_flag() -> None:
+    assert set(stray_emitted_uses(src_sources()[EMITTER_FILE])) == {"the token", "call of Emitted"}
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Emitted(b'', None)\n", "call of Emitted"),
+        ("emitter.Emitted(b'', None)\n", "call of Emitted"),
+        ("from bearing_register.yamlio.emitter import _TOKEN\n", "the token"),
+        ("from bearing_register.yamlio import emitter\nemitter._TOKEN\n", "the token"),
+        ("from bearing_register.yamlio.emitter import _TOKEN as t\n", "the token"),
+        ("object.__new__(Emitted)\n", "__new__ of Emitted"),
+        ("cls.__new__(Emitted)\n", "__new__ of Emitted"),
+        ("object.__new__(emitter.Emitted)\n", "__new__ of Emitted"),
+        ("Emitted.__new__(Emitted)\n", "__new__ of Emitted"),
+        ("emitter.Emitted.__new__(cls)\n", "__new__ of Emitted"),
+    ],
+)
+def test_a_stray_emitted_in_any_form_is_found(source: str, expected: str) -> None:
+    assert expected in stray_emitted_uses(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def write(self, data: Emitted) -> None: ...\n",
+        "from bearing_register.yamlio.emitter import Emitted\nisinstance(x, Emitted)\n",
+        "object.__new__(Other)\n",
+        "Other.__new__(Other)\n",
+        "super().__new__(cls)\n",
+        "cls.__new__(cls, 1)\n",
+        "x = Emitter(data)\n",
+    ],
+)
+def test_other_uses_pass_the_emitted_scan(source: str) -> None:
+    assert stray_emitted_uses(source) == []
 
 
 @pytest.mark.parametrize(
@@ -608,28 +684,3 @@ def test_a_pyyaml_import_in_any_form_is_found(source: str) -> None:
 
 def test_other_imports_are_not_pyyaml() -> None:
     assert yaml_imports("import json\nfrom bearing_register.yamlio import loader\n") == []
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "fs.create_record(kind, id_text, slug, data)\n",
-        "register.replace_record(kind, name, data)\n",
-        "replace_record(kind, name, data)\n",
-    ],
-)
-def test_a_writer_call_without_the_emitter_is_an_offence(source: str) -> None:
-    assert writer_offences(source)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from bearing_register.yamlio.emitter import emit\nfs.create_record(k, i, s, emit(m))\n",
-        "from bearing_register.yamlio import emitter\nfs.replace_record(k, n, emitter.emit(m))\n",
-        "import bearing_register.yamlio.emitter\nfs.create_record(k, i, s, d)\n",
-        "fs.read_record(kind, name)\n",
-    ],
-)
-def test_a_writer_call_beside_an_emitter_import_passes(source: str) -> None:
-    assert writer_offences(source) == []
