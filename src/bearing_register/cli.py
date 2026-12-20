@@ -12,7 +12,7 @@ from bearing_register.commands import evidence as evidence_command
 from bearing_register.commands import explain as explain_command
 from bearing_register.commands import lint as lint_command
 from bearing_register.config import load_settings
-from bearing_register.errors import BearingRegisterError
+from bearing_register.errors import BearingRegisterError, PromptCancelledError
 from bearing_register.logging_setup import configure_logging, new_request_id
 
 app = typer.Typer(
@@ -25,6 +25,8 @@ evidence_app = typer.Typer(help="Work with evidence files.", no_args_is_help=Tru
 app.add_typer(evidence_app, name="evidence")
 
 USAGE_ERROR = 2
+# The person ended the questions (Ctrl-C or Ctrl-D): not a lint failure (1) or a usage error (2).
+CANCELLED = 130
 
 
 def print_version(show: bool) -> None:
@@ -34,23 +36,25 @@ def print_version(show: bool) -> None:
 
 
 def _run(command: str, action: Callable[[], int]) -> NoReturn:
-    """Run a command's action. A typed error becomes a plain message and the usage-error exit."""
+    """Run a command's action. A typed error becomes a plain message and the usage-error exit;
+    a cancelled prompt exits 130."""
     try:
         configure_logging(load_settings().log_level)
         new_request_id()
         status = action()
     except BearingRegisterError as error:
+        code = CANCELLED if isinstance(error, PromptCancelledError) else USAGE_ERROR
         message = str(error).removeprefix(".: ")
         typer.echo(f"brg {command}: {message}", err=True)
         logging.getLogger(__name__).error(
             "command_failed",
             extra={
                 "command": command,
-                "exit_code": USAGE_ERROR,
+                "exit_code": code,
                 "error_type": type(error).__name__,
             },
         )
-        raise typer.Exit(USAGE_ERROR) from None
+        raise typer.Exit(code) from None
     raise typer.Exit(status)
 
 

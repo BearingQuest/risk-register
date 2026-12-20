@@ -3,9 +3,10 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from bearing_register.core.ids import RecordType
+from bearing_register.register import parse_file
 from bearing_register.schema.acceptance import Acceptance
 from bearing_register.schema.common import plain_tree
 from bearing_register.schema.control import Control
@@ -60,3 +61,13 @@ def replace(text: str, key: str, value: str) -> str:
     assert len(found) == 1, key
     lines[found[0]] = f"{key}: {value}"
     return "\n".join(lines) + "\n"
+
+
+def reload[M: BaseModel](
+    model: type[M], data: bytes, context: Mapping[str, object] | None = None
+) -> M:
+    """A file's bytes loaded and validated as `load_register` does it, through `parse_file`.
+    Fails the test if the file doesn't load."""
+    parsed = parse_file(model, data, dict(context) if context else None)
+    assert not isinstance(parsed.result, ValidationError), parsed.result.errors()
+    return parsed.result

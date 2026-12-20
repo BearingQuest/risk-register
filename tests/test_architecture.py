@@ -530,3 +530,106 @@ def test_the_process_exception_is_one_file_and_no_other() -> None:
     assert PROCESS_STARTER.parent == SRC
     other = SRC / "commands" / "git.py"
     assert other != PROCESS_STARTER
+
+
+# brg writes record and config files only through yamlio/emitter.py (AGENTS.md). Two guards: no
+# module but the loader imports PyYAML, so nothing can use its dump functions; and the calls that
+# put bytes in a register (`RegisterFs.create_record`, `replace_record`) are made only from modules
+# that import the emitter. The second proves a writer imports the emitter, not that every byte it
+# writes came from `emit`; the first closes the other way to produce YAML.
+YAML_READER = "yamlio/loader.py"
+EMITTER_MODULE = "bearing_register.yamlio.emitter"
+WRITER_CALLS = frozenset({"create_record", "replace_record"})
+# Modules besides registerfs.py that may call a writer without importing the emitter. Empty.
+WRITER_EXCEPTIONS: frozenset[str] = frozenset()
+
+
+def yaml_imports(source: str) -> list[str]:
+    return [module for module in referenced_modules(source) if is_under(module, ("yaml",))]
+
+
+def writer_calls(source: str) -> list[str]:
+    calls: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            if name in WRITER_CALLS:
+                calls.append(name)
+    return calls
+
+
+def imports_emitter(source: str) -> bool:
+    return any(is_under(module, (EMITTER_MODULE,)) for module in referenced_modules(source))
+
+
+def writer_offences(source: str) -> list[str]:
+    """Writer calls in a module that doesn't import the emitter."""
+    return [] if imports_emitter(source) else writer_calls(source)
+
+
+def test_only_the_loader_imports_pyyaml() -> None:
+    offenders = {
+        name: modules
+        for name, source in src_sources().items()
+        if name != YAML_READER and (modules := yaml_imports(source))
+    }
+    assert not offenders, f"PyYAML outside the loader: {offenders}"
+    assert yaml_imports(src_sources()[YAML_READER])
+
+
+def test_the_register_writers_are_called_only_from_modules_that_import_the_emitter() -> None:
+    offenders = {
+        name: calls
+        for name, source in src_sources().items()
+        if name != "registerfs.py"
+        and name not in WRITER_EXCEPTIONS
+        and (calls := writer_offences(source))
+    }
+    assert not offenders, f"a register writer called without the emitter: {offenders}"
+
+
+def test_the_writer_exceptions_are_empty_today() -> None:
+    assert frozenset() == WRITER_EXCEPTIONS
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import yaml\n",
+        "import yaml.dumper\n",
+        "from yaml import safe_dump\n",
+        "import importlib\nimportlib.import_module('yaml')\n",
+    ],
+)
+def test_a_pyyaml_import_in_any_form_is_found(source: str) -> None:
+    assert yaml_imports(source)
+
+
+def test_other_imports_are_not_pyyaml() -> None:
+    assert yaml_imports("import json\nfrom bearing_register.yamlio import loader\n") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fs.create_record(kind, id_text, slug, data)\n",
+        "register.replace_record(kind, name, data)\n",
+        "replace_record(kind, name, data)\n",
+    ],
+)
+def test_a_writer_call_without_the_emitter_is_an_offence(source: str) -> None:
+    assert writer_offences(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from bearing_register.yamlio.emitter import emit\nfs.create_record(k, i, s, emit(m))\n",
+        "from bearing_register.yamlio import emitter\nfs.replace_record(k, n, emitter.emit(m))\n",
+        "import bearing_register.yamlio.emitter\nfs.create_record(k, i, s, d)\n",
+        "fs.read_record(kind, name)\n",
+    ],
+)
+def test_a_writer_call_beside_an_emitter_import_passes(source: str) -> None:
+    assert writer_offences(source) == []

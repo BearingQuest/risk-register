@@ -51,5 +51,29 @@ class EvidenceFileError(BearingRegisterError):
     """
 
 
+class EmitError(BearingRegisterError):
+    """A model can't be written as a register file.
+
+    `path` is the field path (an author-chosen key shows as `<key>`), empty for the file as a
+    whole. The message is a fixed sentence: it never holds the text, key or character at fault.
+    """
+
+    def __init__(self, path: str, message: str) -> None:
+        super().__init__(f"{path}: {message}" if path else message)
+        self.path = path
+
+
+class NotInteractiveError(InputError):
+    """A command that asks questions was started with no terminal to answer them."""
+
+
+class TooManyAttemptsError(InputError):
+    """One question was answered with text brg can't use, too many times in a row."""
+
+
+class PromptCancelledError(BearingRegisterError):
+    """The person ended the questions (Ctrl-C or end of input). The CLI exits 130."""
+
+
 class RecordExistsError(RegisterFsError):
     """A record with this ID already exists."""
