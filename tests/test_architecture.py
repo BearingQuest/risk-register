@@ -5,11 +5,13 @@ import ast
 import inspect
 import sys
 import typing
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from bearing_register.registerfs import RegisterFs
+from bearing_register.scaffold import Rendered
 from bearing_register.yamlio.emitter import Emitted
 
 CORE = Path(__file__).resolve().parents[1] / "src/bearing_register/core"
@@ -544,47 +546,68 @@ def test_the_process_exception_is_one_file_and_no_other() -> None:
 # in src/ outside the emitter constructs an `Emitted` or names its token. A guardrail, not a
 # guarantee: Python can't stop a determined caller, and the runtime `isinstance` check in
 # registerfs.py is the fourth layer, for callers mypy doesn't see (tests/test_registerfs.py).
+# The text files `brg init` writes (the workflow, CODEOWNERS, the pull request template) are not
+# models, so they have a twin: `scaffold.render_*` returns a `Rendered`, only those functions make
+# one, and the writer for them takes nothing else. The same three tests apply to it.
 YAML_READER = "yamlio/loader.py"
 EMITTER_FILE = "yamlio/emitter.py"
 EMITTED = "Emitted"
 GUARD_NAME = "_TOKEN"
+SCAFFOLD_FILE = "scaffold.py"
+RENDERED = "Rendered"
+RENDER_GUARD_NAME = "_RENDER_TOKEN"
+# The one type each public writer takes as `data`.
+WRITER_TYPES = {
+    "create_record": Emitted,
+    "replace_record": Emitted,
+    "create_config": Emitted,
+    "create_scaffold_file": Rendered,
+}
 
 
 def yaml_imports(source: str) -> list[str]:
     return [module for module in referenced_modules(source) if is_under(module, ("yaml",))]
 
 
-def names_emitted(node: ast.AST) -> bool:
-    """True for a plain `Emitted` and for `module.Emitted`."""
-    return (isinstance(node, ast.Name) and node.id == EMITTED) or (
-        isinstance(node, ast.Attribute) and node.attr == EMITTED
+def names_class(node: ast.AST, class_name: str) -> bool:
+    """True for a plain `class_name` and for `module.class_name`."""
+    return (isinstance(node, ast.Name) and node.id == class_name) or (
+        isinstance(node, ast.Attribute) and node.attr == class_name
     )
 
 
-def stray_emitted_uses(source: str) -> list[str]:
-    """Ways a module could make an `Emitted` or get at the token: a call of `Emitted`, any
-    mention of `_TOKEN` (name, attribute or import), and a `__new__` call that has `Emitted` as an
-    argument or as the receiver. An annotation or `isinstance(x, Emitted)` is not one; nor is the
-    `__new__` of any other class."""
+def stray_uses(source: str, class_name: str, guard_name: str) -> list[str]:
+    """Ways a module could make a `class_name` or get at its token: a call of the class, any
+    mention of the guard name (name, attribute or import), and a `__new__` call that has the class
+    as an argument or as the receiver. An annotation or `isinstance(x, class_name)` is not one; nor
+    is the `__new__` of any other class."""
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):
             func = node.func
             name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-            if name == EMITTED:
-                found.append("call of Emitted")
+            if name == class_name:
+                found.append(f"call of {class_name}")
             if name == "__new__" and (
-                any(names_emitted(arg) for arg in node.args)
-                or (isinstance(func, ast.Attribute) and names_emitted(func.value))
+                any(names_class(arg, class_name) for arg in node.args)
+                or (isinstance(func, ast.Attribute) and names_class(func.value, class_name))
             ):
-                found.append("__new__ of Emitted")
+                found.append(f"__new__ of {class_name}")
         elif (
-            (isinstance(node, ast.Name) and node.id == GUARD_NAME)
-            or (isinstance(node, ast.Attribute) and node.attr == GUARD_NAME)
-            or (isinstance(node, ast.alias) and node.name.split(".")[-1] == GUARD_NAME)
+            (isinstance(node, ast.Name) and node.id == guard_name)
+            or (isinstance(node, ast.Attribute) and node.attr == guard_name)
+            or (isinstance(node, ast.alias) and node.name.split(".")[-1] == guard_name)
         ):
             found.append("the token")
     return found
+
+
+def stray_emitted_uses(source: str) -> list[str]:
+    return stray_uses(source, EMITTED, GUARD_NAME)
+
+
+def stray_rendered_uses(source: str) -> list[str]:
+    return stray_uses(source, RENDERED, RENDER_GUARD_NAME)
 
 
 def data_annotations(cls: type) -> dict[str, object]:
@@ -606,10 +629,17 @@ def test_only_the_loader_imports_pyyaml() -> None:
     assert yaml_imports(src_sources()[YAML_READER])
 
 
-def test_every_register_writer_takes_an_emitted() -> None:
-    annotated = data_annotations(RegisterFs)
-    assert {"create_record", "replace_record"} <= set(annotated)
-    assert all(hint is Emitted for hint in annotated.values()), annotated
+def test_every_register_writer_takes_the_one_type_it_should() -> None:
+    """Every public method with a `data` parameter is in the table, with its type: a new writer
+    must be added here, which is the review of what it accepts."""
+    assert data_annotations(RegisterFs) == WRITER_TYPES
+
+
+def test_the_new_register_writer_takes_emitted_and_rendered_lists_and_no_data_parameter() -> None:
+    hints = typing.get_type_hints(RegisterFs.create_new_register)
+    assert hints["configs"] == Sequence[tuple[str, Emitted]]
+    assert hints["texts"] == Sequence[tuple[str, Rendered]]
+    assert "data" not in inspect.signature(RegisterFs.create_new_register).parameters
 
 
 def test_the_signature_check_fails_for_a_writer_typed_bytes() -> None:
@@ -628,6 +658,29 @@ def test_nothing_in_src_outside_the_emitter_makes_an_emitted_or_names_the_token(
         if name != EMITTER_FILE and (uses := stray_emitted_uses(source))
     }
     assert not offenders, f"an Emitted made outside the emitter: {offenders}"
+
+
+def test_nothing_in_src_outside_scaffold_makes_a_rendered_or_names_its_token() -> None:
+    offenders = {
+        name: uses
+        for name, source in src_sources().items()
+        if name != SCAFFOLD_FILE and (uses := stray_rendered_uses(source))
+    }
+    assert not offenders, f"a Rendered made outside scaffold.py: {offenders}"
+
+
+def test_scaffold_itself_is_what_the_scan_would_flag() -> None:
+    assert set(stray_rendered_uses(src_sources()[SCAFFOLD_FILE])) == {
+        "the token",
+        "call of Rendered",
+    }
+
+
+def test_the_two_guards_do_not_share_a_name() -> None:
+    """Each scan flags its own token in every other module, so the two names must differ."""
+    assert GUARD_NAME != RENDER_GUARD_NAME
+    assert stray_emitted_uses(src_sources()[SCAFFOLD_FILE]) == []
+    assert stray_rendered_uses(src_sources()[EMITTER_FILE]) == []
 
 
 def test_the_emitter_itself_is_what_the_scan_would_flag() -> None:
@@ -667,6 +720,34 @@ def test_a_stray_emitted_in_any_form_is_found(source: str, expected: str) -> Non
 )
 def test_other_uses_pass_the_emitted_scan(source: str) -> None:
     assert stray_emitted_uses(source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Rendered('', None)\n", "call of Rendered"),
+        ("scaffold.Rendered('', None)\n", "call of Rendered"),
+        ("from bearing_register.scaffold import _RENDER_TOKEN\n", "the token"),
+        ("from bearing_register import scaffold\nscaffold._RENDER_TOKEN\n", "the token"),
+        ("object.__new__(Rendered)\n", "__new__ of Rendered"),
+        ("Rendered.__new__(Rendered)\n", "__new__ of Rendered"),
+    ],
+)
+def test_a_stray_rendered_in_any_form_is_found(source: str, expected: str) -> None:
+    assert expected in stray_rendered_uses(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def write(self, data: Rendered) -> None: ...\n",
+        "isinstance(x, Rendered)\n",
+        "object.__new__(Other)\n",
+        "x = Renderer(data)\n",
+    ],
+)
+def test_other_uses_pass_the_rendered_scan(source: str) -> None:
+    assert stray_rendered_uses(source) == []
 
 
 @pytest.mark.parametrize(

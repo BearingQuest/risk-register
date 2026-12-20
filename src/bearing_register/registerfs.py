@@ -17,6 +17,7 @@ import errno
 import os
 import secrets
 import stat
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -24,7 +25,15 @@ from typing import Literal, Self
 
 from bearing_register.core.ids import RecordType, parse_id
 from bearing_register.core.slug import EXTENSION, SLUG_MAX, SLUG_PATTERN, parse_record_filename
-from bearing_register.errors import InputError, RecordExistsError, RegisterFsError
+from bearing_register.errors import (
+    InitChangedError,
+    InputError,
+    PromptCancelledError,
+    RecordExistsError,
+    RegisterExistsError,
+    RegisterFsError,
+)
+from bearing_register.scaffold import Rendered
 from bearing_register.yamlio.emitter import Emitted
 from bearing_register.yamlio.loader import MAX_BYTES
 
@@ -32,6 +41,14 @@ UNSAFE_FILE = "BRG-E004"
 
 # The config files at the register root. A fixed table: nothing else is read from the root.
 CONFIG_FILES = ("bearing.yaml", "roles.yaml", "appetite.yaml")
+
+# The text files `brg init` writes, with the folders they sit in. A fixed table: no path is built
+# from input.
+SCAFFOLD_FILES = (
+    ".github/workflows/bearing.yml",
+    ".github/CODEOWNERS",
+    ".github/pull_request_template.md",
+)
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # O_NONBLOCK: opening a FIFO for reading would otherwise wait for a writer forever.
@@ -59,6 +76,17 @@ def _require_emitted(data: object) -> Emitted:
     return data
 
 
+def _require_rendered(data: object) -> Rendered:
+    """As `_require_emitted`, for the text files `brg init` writes."""
+    if not isinstance(data, Rendered):
+        raise InputError("a register file is written only from a render function's output")
+    return data
+
+
+# What one `create_new_register` made, in order: (path from the root, is a folder).
+type Journal = list[tuple[str, bool]]
+
+
 def _sync(fd: int) -> None:
     os.fsync(fd)
 
@@ -82,6 +110,11 @@ def _kind(entry: os.DirEntry[str]) -> EntryKind:
     if entry.is_file(follow_symlinks=False):
         return "regular"
     return "other"
+
+
+def _check_size(path: str, content: bytes) -> None:
+    if len(content) > MAX_BYTES:
+        raise RegisterFsError(path, f"would be larger than {MAX_BYTES // 1024} KiB")
 
 
 def _check_name(record_type: RecordType, filename: str) -> None:
@@ -311,6 +344,206 @@ class RegisterFs:
             _sync(folder)
         finally:
             os.close(folder)
+
+    # -- writing a new register (`brg init`) -------------------------------------------
+
+    def existing_targets(self) -> list[str]:
+        """The files and folders `brg init` would write that are already there, in a fixed order.
+
+        Read-only, and nothing is followed: a symlink or a dangling symlink counts, and so does a
+        `.github` or `.github/workflows` that is not a real folder. Both folders may exist; what
+        they hold may not clash.
+        """
+        found = [name for name in CONFIG_FILES if self._exists(name)]
+        found += [
+            record_type.folder for record_type in RecordType if self._exists(record_type.folder)
+        ]
+        for path in SCAFFOLD_FILES:
+            blocked = self._probe(path)
+            if blocked is not None and blocked not in found:
+                found.append(blocked)
+        return found
+
+    def require_free_targets(self) -> None:
+        """Raise `RegisterExistsError` naming every target that is already there (R6)."""
+        taken = self.existing_targets()
+        if taken:
+            raise RegisterExistsError(", ".join(taken), "already exists; brg init changed nothing")
+
+    def _probe(self, path: str) -> str | None:
+        """The part of `path` that blocks a create (the file itself, or a parent that is a symlink
+        or not a folder), or None if the path is free."""
+        parts = path.split("/")
+        fd = os.dup(self._root)
+        try:
+            for index, part in enumerate(parts):
+                try:
+                    info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    return None
+                except OSError:
+                    return "/".join(parts[: index + 1])
+                if index == len(parts) - 1 or not stat.S_ISDIR(info.st_mode):
+                    return "/".join(parts[: index + 1])
+                try:
+                    child = os.open(part, _DIR_FLAGS, dir_fd=fd)
+                except OSError:
+                    return "/".join(parts[: index + 1])
+                os.close(fd)
+                fd = child
+            return None  # pragma: no cover - the loop returns on the last part
+        finally:
+            os.close(fd)
+
+    def create_config(self, name: str, data: Emitted) -> None:
+        """Create one config file at the root, failing if there is anything by that name."""
+        content = _require_emitted(data).content
+        if name not in CONFIG_FILES:
+            raise InputError("that isn't a config file name")
+        _check_size(name, content)
+        self._create_file(self._root, name, name, content)
+        _sync(self._root)
+
+    def create_scaffold_file(self, name: str, data: Rendered) -> None:
+        """Create one of the text files `brg init` writes, and the `.github` folders it needs,
+        failing if there is anything by that name. A folder made for a failed file is removed."""
+        content = _require_rendered(data).content
+        if name not in SCAFFOLD_FILES:
+            raise InputError("that isn't one of the files brg init writes")
+        _check_size(name, content)
+        journal: Journal = []
+        try:
+            self._create_scaffold(name, content, journal)
+        except BaseException:
+            self._undo(journal)
+            raise
+
+    def create_new_register(
+        self, configs: Sequence[tuple[str, Emitted]], texts: Sequence[tuple[str, Rendered]]
+    ) -> None:
+        """Write a new register: the config files, then the five record folders (empty), then the
+        text files. Everything is checked in memory first, then the targets are checked again, then
+        each one is created in that order with no overwrite.
+
+        If anything fails, including Ctrl-C, what this run created is removed, newest first. A file
+        or folder that appears after the second check raises `InitChangedError`. A kill can leave
+        some files behind; the next run refuses them (R6) and names them.
+        """
+        config_bytes = [(name, _require_emitted(data).content) for name, data in configs]
+        text_bytes = [(name, _require_rendered(data).content) for name, data in texts]
+        if any(name not in CONFIG_FILES for name, _ in config_bytes) or any(
+            name not in SCAFFOLD_FILES for name, _ in text_bytes
+        ):
+            raise InputError("brg init writes only its own files")
+        for name, content in (*config_bytes, *text_bytes):
+            _check_size(name, content)
+        self.require_free_targets()
+        journal: Journal = []
+        try:
+            for name, content in config_bytes:
+                self._create_file(self._root, name, name, content, journal)
+            for record_type in RecordType:
+                self._make_folder(self._root, record_type.folder, record_type.folder, journal)
+            for name, content in text_bytes:
+                self._create_scaffold(name, content, journal)
+            _sync(self._root)
+        except KeyboardInterrupt:
+            self._undo(journal)
+            raise PromptCancelledError("cancelled; nothing was written") from None
+        except RegisterExistsError as error:
+            self._undo(journal)
+            raise InitChangedError(
+                error.path, "appeared while brg init was writing; what it created was removed"
+            ) from None
+        except BaseException:
+            self._undo(journal)
+            raise
+
+    def _create_scaffold(self, name: str, content: bytes, journal: Journal) -> None:
+        folders, _, filename = name.rpartition("/")
+        parent = os.dup(self._root)
+        walked = ""
+        try:
+            for part in folders.split("/"):
+                walked = f"{walked}/{part}" if walked else part
+                child = self._make_folder(parent, part, walked, journal, keep_open=True)
+                os.close(parent)
+                parent = child
+            self._create_file(parent, filename, name, content, journal)
+        finally:
+            os.close(parent)
+
+    @staticmethod
+    def _make_folder(
+        parent: int, name: str, path: str, journal: Journal, *, keep_open: bool = False
+    ) -> int:
+        """Make a folder if it is not there. With `keep_open`, a folder that already exists is
+        reused (it must be a real folder: a symlink is refused) and its descriptor is returned.
+        Otherwise it must be new."""
+        try:
+            os.mkdir(name, _FOLDER_MODE, dir_fd=parent)
+        except FileExistsError:
+            if not keep_open:
+                raise RegisterExistsError(path, "already exists") from None
+        except OSError:
+            raise RegisterFsError(path, "can't be created") from None
+        else:
+            journal.append((path, True))
+            _sync(parent)
+        if not keep_open:
+            return -1
+        try:
+            return os.open(name, _DIR_FLAGS, dir_fd=parent)
+        except OSError:
+            raise RegisterFsError(
+                path, "is a symlink or not a folder, and brg doesn't follow symlinks", UNSAFE_FILE
+            ) from None
+
+    @staticmethod
+    def _create_file(
+        folder: int, name: str, path: str, content: bytes, journal: Journal | None = None
+    ) -> None:
+        """Create a file that must not exist: O_EXCL, no symlink followed (a dangling one counts
+        as existing). A write that fails removes the file."""
+        try:
+            fd = os.open(name, _CREATE_FLAGS, _FILE_MODE, dir_fd=folder)
+        except FileExistsError:
+            raise RegisterExistsError(path, "already exists") from None
+        except OSError:
+            raise RegisterFsError(path, "can't be created") from None
+        if journal is not None:
+            journal.append((path, False))
+        try:
+            _write_all(fd, content)
+            _sync(fd)
+        except OSError:
+            _unlink_quietly(folder, name)
+            if journal is not None:
+                journal.pop()
+            raise RegisterFsError(path, "couldn't be written") from None
+        finally:
+            os.close(fd)
+        _sync(folder)
+
+    def _undo(self, journal: Journal) -> None:
+        """Remove what this run created, newest first. Best effort: a failure here is ignored so
+        the error that started it is the one the caller sees."""
+        for path, is_folder in reversed(journal):
+            parent_path, _, name = path.rpartition("/")
+            parent = os.dup(self._root)
+            try:
+                for part in parent_path.split("/") if parent_path else ():
+                    child = os.open(part, _DIR_FLAGS, dir_fd=parent)
+                    os.close(parent)
+                    parent = child
+                if is_folder:
+                    os.rmdir(name, dir_fd=parent)
+                else:
+                    os.unlink(name, dir_fd=parent)
+            except OSError:
+                pass
+            finally:
+                os.close(parent)
 
 
 def open_register(root: Path) -> RegisterFs:

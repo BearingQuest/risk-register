@@ -77,3 +77,11 @@ class PromptCancelledError(BearingRegisterError):
 
 class RecordExistsError(RegisterFsError):
     """A record with this ID already exists."""
+
+
+class RegisterExistsError(RegisterFsError):
+    """`brg init` found a file or folder it would write. Nothing was changed."""
+
+
+class InitChangedError(RegisterFsError):
+    """A file or folder appeared while `brg init` was writing. What this run made was removed."""

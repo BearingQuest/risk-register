@@ -69,6 +69,7 @@ def full_comparison(root: Path) -> None:
     both trees, HEAD's files and the blobs."""
     lint(root, BaselineOptions(default_branch="main"))
     git.remote_head(root)
+    git.is_worktree_top(root)
 
 
 def test_every_call_has_the_fsmonitor_flag_and_a_read_only_subcommand(
@@ -242,6 +243,40 @@ def test_a_folder_that_is_not_a_repository_is_not_one(tmp_path: Path) -> None:
     assert not git.is_repository(tmp_path)
     assert not git.has_commits(tmp_path)
     assert git.remote_head(tmp_path) is None
+
+
+def test_the_top_of_a_working_tree_is_one_and_a_subfolder_or_a_plain_folder_is_not(
+    tmp_path: Path, repo: Path
+) -> None:
+    sub = repo / "risks"
+    assert git.is_worktree_top(repo)
+    assert not git.is_worktree_top(sub)
+    assert not git.is_worktree_top(tmp_path / "plain-not-made")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert not git.is_worktree_top(plain)
+
+
+def test_a_fresh_repository_with_no_commits_is_a_working_tree_top(tmp_path: Path) -> None:
+    assert git.is_worktree_top(init_repo(tmp_path / "fresh"))
+
+
+def test_the_inside_of_the_git_folder_is_not_a_working_tree_top(repo: Path) -> None:
+    assert not git.is_worktree_top(repo / ".git")
+
+
+def test_a_symlink_to_the_top_is_the_top_and_a_symlink_to_a_subfolder_is_not(
+    tmp_path: Path, repo: Path
+) -> None:
+    (tmp_path / "to-top").symlink_to(repo)
+    (tmp_path / "to-sub").symlink_to(repo / "risks")
+    assert git.is_worktree_top(tmp_path / "to-top")
+    assert not git.is_worktree_top(tmp_path / "to-sub")
+
+
+def test_the_top_check_runs_only_rev_parse_show_toplevel(repo: Path, calls: list[Call]) -> None:
+    git.is_worktree_top(repo)
+    assert [args[3:] for args, _ in calls] == [["rev-parse", "--show-toplevel"]]
 
 
 def test_a_missing_folder_gives_no_answer_instead_of_an_error(tmp_path: Path) -> None:

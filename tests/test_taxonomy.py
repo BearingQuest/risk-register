@@ -81,7 +81,13 @@ def test_importlib_resources_finds_the_packaged_file() -> None:
 
 
 def test_the_reader_refuses_a_name_outside_its_allow_list() -> None:
-    assert DATA_FILES == ("taxonomy.yaml", "shorteners.txt", "instruction_phrases.txt")
+    assert DATA_FILES == (
+        "taxonomy.yaml",
+        "shorteners.txt",
+        "instruction_phrases.txt",
+        "templates/bearing.yml",
+        "templates/pull_request_template.md",
+    )
     for name in ("../config.py", "taxonomy.yaml/", "__init__.py", ""):
         with pytest.raises(InputError, match="unknown data file"):
             read_data_file(name)

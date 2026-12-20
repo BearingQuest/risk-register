@@ -23,7 +23,8 @@
 </p>
 
 > [!IMPORTANT]
-> Planning stage; not yet usable: `brg` only prints its version today. The approved
+> Planning stage; not yet usable: `brg init` sets up an empty register and `brg lint` checks it,
+> but there is no release yet, so the workflow `init` writes can't run. The approved
 > requirements are in [docs/PRD.md](docs/PRD.md) and the design in
 > [docs/design.md](docs/design.md).
 

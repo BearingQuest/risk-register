@@ -117,6 +117,15 @@ def is_repository(root: Path) -> bool:
     return _git(["rev-parse", "--git-dir"], root) is not None
 
 
+def is_worktree_top(root: Path) -> bool:
+    """Whether `root` is the top folder of a git working tree (not a subfolder, not a bare repo)."""
+    output = _git(["rev-parse", "--show-toplevel"], root)
+    if output is None:
+        return False
+    top = output.decode("utf-8", "replace").removesuffix("\n")
+    return bool(top) and Path(top).resolve() == root.resolve()
+
+
 def has_commits(root: Path) -> bool:
     """Whether HEAD names a commit; a fresh `git init` has none."""
     return _git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], root) is not None

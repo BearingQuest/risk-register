@@ -196,6 +196,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.1"
-      # Fails on any finding. --exclude-newer is the release date plus one day.
+      # Fails on any finding. --exclude-newer is the release date plus one day. The second path is
+      # the workflow `brg init` writes into an adopter's repository: it is package data, not a
+      # workflow of this repository, so it is named here and never copied into .github/workflows.
       - name: Audit the workflows
-        run: uvx --exclude-newer 2026-11-03 zizmor@1.32.0 .github
+        run: uvx --exclude-newer 2026-11-03 zizmor@1.32.0 .github src/bearing_register/data/templates/bearing.yml
