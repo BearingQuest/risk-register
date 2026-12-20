@@ -9,9 +9,12 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
 
 - `src/bearing_register/` - the package
   - `errors.py` - `BearingRegisterError` and the specific errors (`EmitError`,
-    `NotInteractiveError`, `TooManyAttemptsError`, `PromptCancelledError` for the writer and prompts)
+    `NotInteractiveError`, `TooManyAttemptsError`, `PromptCancelledError` for the writer and prompts;
+    `RegisterExistsError` and `InitChangedError` for `brg init`)
   - `config.py` - `Settings` (`BRG_` environment prefix); the only module that reads the environment
-  - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`
+  - `logging_setup.py` - JSON logs on stderr with a request ID; no `print`; `StderrHandler` writes to
+    whatever `sys.stderr` is when each record is emitted, not the stream at configure time (a closed
+    capture stream would otherwise make logging print its own errors)
   - `core/` - pure domain logic: no I/O, and imports only the standard library and this package;
     `ids.py` (record types, prefixes, folders, ID parsing and numbering) and `slug.py` (slugs and
     `<ID>-<slug>.yaml` file names) and `frameworks.py` (the 22 CSF 2.0 category IDs and the ATT&CK and
@@ -32,20 +35,28 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     ls-tree -r -z` and keep only regular files, records only in a record folder; no I/O) and
     `titles.py` (title normalising and the exact similarity fraction behind W120) and `globs.py`
     (the allow-list's path patterns, matched name by name, bounded work) and `binary.py` (a NUL byte
-    in the first 8,000 bytes)
+    in the first 8,000 bytes) and `roles.py` (what `brg init` offers and writes: the nine roles it
+    lists, the starting approvers, name lists, and the CODEOWNERS text from owners it is given; no
+    I/O, no schema)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
     config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path;
-    the writers (`create_record`, `replace_record`) take only an `Emitted` and refuse anything else
-    before a file is opened; there is no config writer yet
+    the writers (`create_record`, `replace_record`, `create_config`) take only an `Emitted`, and
+    `create_scaffold_file` only a `Rendered`; each refuses anything else before a file is opened.
+    `create_new_register` is what `brg init` calls: everything checked in memory, `require_free_targets`
+    again, then each target created in a fixed order with no overwrite (O_EXCL, no symlink followed;
+    `.github` and `.github/workflows` are reused if they are real folders), and what the run made is
+    removed, newest first, if anything fails or Ctrl-C comes; a kill can leave some files, which the
+    next run refuses and names
   - `git.py` - the only module in `src/` that starts a process: `_git` runs `rev-parse`, `merge-base`,
     `symbolic-ref`, `ls-tree` and `cat-file` and nothing else, with a fixed argument list, no shell,
     a timeout, `-c core.fsmonitor=false`, refs and object IDs validated, and a built environment
     (`PATH` from `Settings.path`, `LC_ALL=C`, no prompts, no optional locks, no replace objects, no
     system or global config); a failed call returns `None`; it never writes. `cat-file` runs only as
     `--batch-check` and `--batch`, on object IDs from `ls-tree`, through `read_blobs`: sizes first,
-    nothing over the limit read whole, a head read and the rest thrown away in chunks
+    nothing over the limit read whole, a head read and the rest thrown away in chunks;
+    `is_worktree_top` (`rev-parse --show-toplevel`) is what `brg init` asks
   - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
     `RecordModel` base, `PlainStr`, `plain_tree`, `DecimalText`, `LinkText` (a shape check only: `core/links.py` and the link
     rules judge a link), the field helpers `required` and `optional`), `taxonomy.py` (the 14
@@ -65,8 +76,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     whether its model accepted it, and `names` the path of every record file scanned (both for
     E410); a symlinked record folder is a BRG-E004 problem, not an error; `finding_order` is the
     one sort key for problems and findings
-  - `data/` - files that ship in the package: `taxonomy.yaml`, `shorteners.txt` and
-    `instruction_phrases.txt`, read only through
+  - `data/` - files that ship in the package: `taxonomy.yaml`, `shorteners.txt`,
+    `instruction_phrases.txt` and `templates/` (`bearing.yml`, the workflow `brg init` writes, with two
+    marks, and `pull_request_template.md`), read only through
     `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
     `read_bytes`, from a fixed allow-list of names)
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
@@ -75,6 +87,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `.content`: canonical bytes, free text always double-quoted, the E410 set refused, `computed`
     never written, nothing over `MAX_BYTES`; no I/O, no PyYAML). Only `emit` can make an `Emitted`
     (a module-private token; a guardrail, not a guarantee)
+  - `scaffold.py` - the three text files `brg init` writes that are not config: `render_workflow(version,
+    branch)` (the version must be three whole numbers; the branch passes `parse_branch` and is written
+    in double quotes; nothing else is put in), `render_pull_request_template()` and
+    `render_codeowners(roles)`. Each returns a `Rendered`, which only these functions can make (a
+    module-private token, as `Emitted`; a guardrail, not a guarantee)
   - `prompts.py` - `Prompter` (`choice`, `text`, `confirm`) with `StdinPrompter` and
     `ScriptedPrompter`; answers trimmed, length-limited (500; 4,000 for "what could happen") and
     refused if E410 would flag them, three tries a question; refuses to start with no terminal;
@@ -120,12 +137,14 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     always passes them; `exit_status`: 1 only when an error exists); `registry.py`'s `GitExample` is an
     example that carries a git history for the rules that compare with the default branch (`brg explain`
     prints it as a short "History:" list before the files)
-  - `commands/` - `lint.py`, `explain.py` and `evidence.py`: what `brg lint`, `brg explain` and
-    `brg evidence hash` do, called from `cli.py`; `evidence.py`'s `sha256_hex` is the one function
+  - `commands/` - `lint.py`, `explain.py`, `evidence.py` and `init.py`: what `brg lint`, `brg explain`,
+    `brg evidence hash` and `brg init` do (`init.py`: refuse unless the folder is the top of a git
+    working tree and no target exists, ask, build every file in memory, write through
+    `create_new_register`; nothing is committed, pushed or fetched), called from `cli.py`; `evidence.py`'s `sha256_hex` is the one function
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
     first and refuse anything but a regular file, then open with `O_NONBLOCK`, then fstat and refuse
     if it is not the same file; a symlink the user names is followed)
-  - `cli.py` - the Typer app (`lint`, `explain`, `evidence hash`); the only place typed errors become
+  - `cli.py` - the Typer app (`init`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged
@@ -141,8 +160,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     imports out of `src/` (`NETWORK_EXCEPTIONS`, empty) and process starts out of `src/` except
     `git.py` (by import, by `importlib.import_module` or `__import__` with a string, by `os` or
     `pty` call); keeps PyYAML in `yamlio/loader.py`, every `RegisterFs` method with a `data`
-    parameter annotated `Emitted`, and `Emitted` and its token out of every other module in `src/`
-    (a call, a mention of `_TOKEN`, a `__new__` that has `Emitted` as argument or receiver)
+    parameter annotated with the one type it is listed with (`Emitted` for the record and config
+    writers, `Rendered` for `create_scaffold_file`), and `Emitted` and its token (and `Rendered` and
+    `_RENDER_TOKEN`) out of every other module in `src/` (a call, a mention of the token, a `__new__`
+    that has the class as argument or receiver)
   - `test_emitter.py` - the canonical writer: the round trip over both fixture sets (equal model,
     identical bytes, through `parse_file`), a hand-written expected file, every value type, the
     hostile-string table, the three line breaks as ASCII escapes (bytes), every E410 class
@@ -158,7 +179,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     the layer for each character class; a canary in no output or log)
   - `test_ids.py`, `test_slug.py`, `test_registerfs.py` - IDs, slugs and file names, and the safe
     file-access layer (symlinks, FIFOs, size cap, failed writes; `read_config` for the config files;
-    bytes, `bytearray`, `str` and `None` refused by both writers with nothing created or changed)
+    bytes, `bytearray`, `str` and `None` refused by every writer with nothing created or changed;
+    `create_config`, `create_scaffold_file`, `existing_targets` and `create_new_register`: no
+    overwrite, no symlink followed, a failure injected at each of its 15 steps and Ctrl-C at each, and
+    the second check told apart from the undo by `InitChangedError`)
   - `test_scales.py` - the likelihood anchors and impact bands: every boundary, open top bands,
     refusals, no `float`
   - `test_yaml_loader.py` - the strict loader: what it keeps as text and what it refuses
@@ -211,13 +235,31 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `_git.py` - builds real repositories in a `tmp_path` with a fixed author, date and branch name
     and no global or system config; the only place a test commits
   - `test_hooks.py` - the pre-push hook and the Makefile recipes
-  - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`
+  - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`, and that the zizmor step and the local
+    command both name the workflow template
+  - `test_generated_workflow.py` - R70, R101 and R103 on the workflow `brg init` writes, parsed: the
+    triggers, per-job `contents: read`, every `uses:` a full commit SHA equal to `ci.yml`'s pin (and
+    setup-uv's version), the gitleaks version and checksum equal to `ci.yml`'s, no secret, checkout
+    with `persist-credentials: false` and `fetch-depth: 0`, `--require-baseline`, the version and
+    branch written once; hostile branch names and versions refused
+  - `test_scaffold.py`, `test_roles.py`, `test_init.py` - the `Rendered` guard and the three renders;
+    the role list, approvers and CODEOWNERS text; and `brg init` end to end (answers brg can't use,
+    each existing target refused before a question, a target that appears later, the repository-top
+    refusal, the sample stub, exit codes 0, 1, 2 and 130, no git command that writes, no answer in any
+    output or log)
   - `test_project_config.py` - `pyproject.toml` guardrails
   - `test_claude_settings.py` - `.claude/settings.json` keeps every deny, ask, Read() and Edit()
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and
     `AGENTS.md` keeps the rules the settings depend on
   - `test_readme.py` - keeps the README images, alt text and lockups intact
   - `_proc.py` - the only place the tests start a process
+  - `conftest.py` - `--update-golden`; an autouse fixture that gives every test the `bearing_register`
+    logger (handlers, level, propagate) as it found it; and a `pytest_runtest_call` hook that fails a
+    test during which any logging handler failed (`Handler.handleError` is called), reporting only the
+    exception's type
+  - `_canary.py` - `TOKEN` and `never_shown(value, *texts)`: what a "never echoed" test uses (see Rules)
+  - `test_logging_guard.py`, `_guard_probe.py` - the guard, run on two probe cases in a `pytest`
+    subprocess (the underscore name keeps the probe out of a plain run)
 - `Makefile` - `make check` (ruff, mypy, pytest with the coverage floor), `make audit`
   (pip-audit, as in CI), `make hooks` (installs `.githooks/`), `make fields` (regenerates
   `docs/fields.md`); `make help` lists them
@@ -258,14 +300,14 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
 - `gitleaks` - scans the full git history for secrets with a checksum-pinned gitleaks CLI
 - `semgrep` - static analysis with the public registry rules
 - `pip-audit` - audits every package locked in `uv.lock` for known vulnerabilities
-- `zizmor` - static analysis of the workflows in `.github`
+- `zizmor` - static analysis of the workflows in `.github` and of the workflow template `brg init` writes
 
 `gitleaks` and `semgrep` upload SARIF to code scanning (not on fork pull
 requests). All five must pass before merge.
 
 To run `zizmor` locally, inside the sandbox (which blocks uv's default tool folder), at
 the version CI pins:
-`UV_TOOL_DIR=$TMPDIR uvx --exclude-newer 2026-11-03 zizmor@1.32.0 --offline .github`
+`UV_TOOL_DIR=$TMPDIR uvx --exclude-newer 2026-11-03 zizmor@1.32.0 --offline .github src/bearing_register/data/templates/bearing.yml`
 
 ## Rules
 
@@ -287,6 +329,11 @@ the version CI pins:
   sandbox can't write `.git/config`, so the push fails.
 - A test that needs a pseudo-terminal (pty) skips outside CI, with the reason in the skip
   message, and runs in CI. The sandbox can't allocate a pty.
+- A test that says a value is never echoed, printed or logged uses a canary that can't appear in other
+  output by chance: build it around `brgzq9` and keep the shape under test (`-brgzq9`, `brgzq9..x`,
+  `$(brgzq9)`), and check it with `never_shown` in `tests/_canary.py`, which refuses a weak value and
+  also looks for the token alone. A value that is the shape (`NaN`, a sign) asserts the whole fixed
+  message instead. A two-character canary once matched `-x` in a CI Python path.
 - A script that starts a browser outside the e2e container (for example a screenshot
   script) is run by the owner in a plain Terminal after reading it. The sandbox can't start
   Chromium on macOS. Say so in the plan; don't try it.

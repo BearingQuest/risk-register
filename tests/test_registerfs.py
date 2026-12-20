@@ -1,18 +1,28 @@
 import os
+import re
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
-from _emitted import forge_emitted_for_tests
+from _emitted import forge_emitted_for_tests, forge_rendered_for_tests
 from _records import fixture_text, reload
 
 from bearing_register import registerfs
 from bearing_register.core.ids import RecordType
-from bearing_register.errors import InputError, RecordExistsError, RegisterFsError
+from bearing_register.errors import (
+    InitChangedError,
+    InputError,
+    PromptCancelledError,
+    RecordExistsError,
+    RegisterExistsError,
+    RegisterFsError,
+)
 from bearing_register.registerfs import Entry, RegisterFs
+from bearing_register.scaffold import Rendered
 from bearing_register.schema.risk import Risk
-from bearing_register.yamlio.emitter import emit
+from bearing_register.yamlio.emitter import Emitted, emit
 from bearing_register.yamlio.loader import MAX_BYTES
 
 RISK = RecordType.RISK
@@ -556,3 +566,473 @@ def test_the_refusal_comes_before_the_name_and_the_folder_are_looked_at(
     with pytest.raises(InputError, match="only from the emitter"):
         fs.replace_record(RISK, "not-a-name", b"x")  # type: ignore[arg-type]
     assert tree_of(root) == []
+
+
+# -- the config writer and the writers for a new register (`brg init`) -----------------------
+
+CONFIGS = [
+    ("bearing.yaml", b"mode: live\n"),
+    ("roles.yaml", b"roles: {}\n"),
+    ("appetite.yaml", b"default: {}\n"),
+]
+TEXTS = [
+    (".github/workflows/bearing.yml", "name: Bearing register\n"),
+    (".github/CODEOWNERS", "/roles.yaml @alice\n"),
+    (".github/pull_request_template.md", "## What changed\n"),
+]
+FOLDERS = ["acceptances", "controls", "findings", "issues", "risks"]
+NOT_RENDERED = [b"x", bytearray(b"x"), "x", memoryview(b"x"), None, forge_emitted_for_tests(b"x")]
+
+
+def new_register_args() -> tuple[list[tuple[str, Emitted]], list[tuple[str, Rendered]]]:
+    return (
+        [(name, forge_emitted_for_tests(data)) for name, data in CONFIGS],
+        [(name, forge_rendered_for_tests(text)) for name, text in TEXTS],
+    )
+
+
+def snapshot(root: Path) -> list[tuple[str, str]]:
+    """Every path under `root`: folders, files with their bytes, symlinks with their target."""
+    found: list[tuple[str, str]] = []
+    for path in sorted(root.rglob("*")):
+        name = str(path.relative_to(root))
+        if path.is_symlink():
+            found.append((name, f"-> {os.readlink(path)}"))
+        elif path.is_dir():
+            found.append((name, "dir"))
+        else:
+            found.append((name, path.read_bytes().decode("utf-8", "replace")))
+    return found
+
+
+def test_create_config_writes_the_file_and_refuses_to_overwrite_it(
+    fs: RegisterFs, root: Path
+) -> None:
+    fs.create_config("roles.yaml", forge_emitted_for_tests(b"roles: {}\n"))
+    path = root / "roles.yaml"
+    assert path.read_bytes() == b"roles: {}\n"
+    assert stat.S_IMODE(path.lstat().st_mode) == 0o644
+    with pytest.raises(RegisterExistsError, match=re.escape("roles.yaml")):
+        fs.create_config("roles.yaml", forge_emitted_for_tests(b"other\n"))
+    assert path.read_bytes() == b"roles: {}\n"
+
+
+def test_create_config_follows_no_symlink_and_a_dangling_one_counts_as_there(
+    fs: RegisterFs, root: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.yaml"
+    outside.write_bytes(b"keep\n")
+    (root / "bearing.yaml").symlink_to(outside)
+    (root / "roles.yaml").symlink_to(tmp_path / "nowhere.yaml")
+    for name in ("bearing.yaml", "roles.yaml"):
+        with pytest.raises(RegisterExistsError):
+            fs.create_config(name, forge_emitted_for_tests(b"x\n"))
+    assert outside.read_bytes() == b"keep\n"
+    assert not (tmp_path / "nowhere.yaml").exists()
+
+
+@pytest.mark.parametrize("name", ["", "other.yaml", "../bearing.yaml", "bearing.yaml/", "risks/R"])
+def test_create_config_takes_only_the_three_config_names(
+    fs: RegisterFs, root: Path, name: str
+) -> None:
+    with pytest.raises(InputError, match="config file name"):
+        fs.create_config(name, forge_emitted_for_tests(b"x\n"))
+    assert snapshot(root) == []
+
+
+@pytest.mark.parametrize("data", NOT_EMITTED, ids=lambda data: type(data).__name__)
+def test_create_config_refuses_anything_but_emitted_and_creates_nothing(
+    fs: RegisterFs, root: Path, data: object
+) -> None:
+    with pytest.raises(InputError, match="only from the emitter"):
+        fs.create_config("bearing.yaml", data)  # type: ignore[arg-type]
+    assert snapshot(root) == []
+
+
+def test_create_config_refuses_a_file_over_the_size_limit(fs: RegisterFs, root: Path) -> None:
+    with pytest.raises(RegisterFsError, match="larger than"):
+        fs.create_config("bearing.yaml", forge_emitted_for_tests(b"x" * (MAX_BYTES + 1)))
+    assert snapshot(root) == []
+
+
+def test_create_config_removes_a_file_it_could_not_finish(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(fd: int, data: bytes) -> None:
+        raise OSError(28, "no space")
+
+    monkeypatch.setattr(registerfs, "_write_all", full_disk)
+    with pytest.raises(RegisterFsError, match="couldn't be written"):
+        fs.create_config("bearing.yaml", forge_emitted_for_tests(b"x\n"))
+    assert snapshot(root) == []
+
+
+def test_create_scaffold_file_makes_the_github_folders_and_keeps_what_is_in_them(
+    fs: RegisterFs, root: Path
+) -> None:
+    (root / ".github").mkdir()
+    (root / ".github" / "FUNDING.yml").write_text("keep\n")
+    fs.create_scaffold_file(".github/workflows/bearing.yml", forge_rendered_for_tests("a: 1\n"))
+    fs.create_scaffold_file(".github/CODEOWNERS", forge_rendered_for_tests("/x @y\n"))
+    assert (root / ".github/workflows/bearing.yml").read_text() == "a: 1\n"
+    assert (root / ".github/CODEOWNERS").read_text() == "/x @y\n"
+    assert (root / ".github/FUNDING.yml").read_text() == "keep\n"
+    with pytest.raises(RegisterExistsError):
+        fs.create_scaffold_file(".github/CODEOWNERS", forge_rendered_for_tests("other\n"))
+    assert (root / ".github/CODEOWNERS").read_text() == "/x @y\n"
+
+
+@pytest.mark.parametrize("data", NOT_RENDERED, ids=lambda data: type(data).__name__)
+def test_create_scaffold_file_refuses_anything_but_rendered_and_creates_nothing(
+    fs: RegisterFs, root: Path, data: object
+) -> None:
+    with pytest.raises(InputError, match="render function"):
+        fs.create_scaffold_file(".github/CODEOWNERS", data)  # type: ignore[arg-type]
+    assert snapshot(root) == []
+
+
+@pytest.mark.parametrize("name", ["CODEOWNERS", ".github", "../CODEOWNERS", ".github/other", ""])
+def test_create_scaffold_file_takes_only_its_three_names(
+    fs: RegisterFs, root: Path, name: str
+) -> None:
+    with pytest.raises(InputError, match="brg init writes"):
+        fs.create_scaffold_file(name, forge_rendered_for_tests("x"))
+    assert snapshot(root) == []
+
+
+def test_create_scaffold_file_follows_no_symlinked_github_folder(
+    fs: RegisterFs, root: Path, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / ".github").symlink_to(elsewhere)
+    with pytest.raises(RegisterFsError, match="symlink"):
+        fs.create_scaffold_file(".github/CODEOWNERS", forge_rendered_for_tests("x"))
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_create_scaffold_file_removes_the_folders_it_made_when_the_file_fails(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(fd: int, data: bytes) -> None:
+        raise OSError(28, "no space")
+
+    monkeypatch.setattr(registerfs, "_write_all", full_disk)
+    with pytest.raises(RegisterFsError):
+        fs.create_scaffold_file(".github/workflows/bearing.yml", forge_rendered_for_tests("x"))
+    assert snapshot(root) == []
+
+
+def test_nothing_is_taken_in_an_empty_folder(fs: RegisterFs) -> None:
+    assert fs.existing_targets() == []
+    fs.require_free_targets()
+
+
+def test_every_target_is_found_when_it_is_there(fs: RegisterFs, root: Path) -> None:
+    for name, _ in CONFIGS:
+        (root / name).write_text("x")
+    for folder in FOLDERS:
+        (root / folder).mkdir()
+    for name, _ in TEXTS:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x")
+    assert fs.existing_targets() == [
+        "bearing.yaml",
+        "roles.yaml",
+        "appetite.yaml",
+        "risks",
+        "issues",
+        "findings",
+        "controls",
+        "acceptances",
+        *[name for name, _ in TEXTS],
+    ]
+    with pytest.raises(RegisterExistsError, match=re.escape("bearing.yaml, roles.yaml")):
+        fs.require_free_targets()
+
+
+@pytest.mark.parametrize("name", [name for name, _ in CONFIGS])
+def test_a_symlink_or_a_dangling_symlink_counts_as_a_taken_config_file(
+    fs: RegisterFs, root: Path, tmp_path: Path, name: str
+) -> None:
+    (root / name).symlink_to(tmp_path / "nowhere")
+    assert fs.existing_targets() == [name]
+
+
+def test_an_existing_empty_github_folder_is_free_but_a_file_or_symlink_there_is_not(
+    fs: RegisterFs, root: Path, tmp_path: Path
+) -> None:
+    (root / ".github").mkdir()
+    (root / ".github" / "workflows").mkdir()
+    assert fs.existing_targets() == []
+    (root / ".github" / "workflows").rmdir()
+    (root / ".github" / "workflows").symlink_to(tmp_path)
+    assert fs.existing_targets() == [".github/workflows"]
+    (root / ".github" / "workflows").unlink()
+    (root / ".github").rmdir()
+    (root / ".github").write_text("not a folder")
+    assert fs.existing_targets() == [".github"]
+    (root / ".github").unlink()
+    (root / ".github").symlink_to(tmp_path)
+    assert fs.existing_targets() == [".github"]
+
+
+def test_a_new_register_is_written_in_full(fs: RegisterFs, root: Path) -> None:
+    configs, texts = new_register_args()
+    fs.create_new_register(configs, texts)
+    for name, data in CONFIGS:
+        assert (root / name).read_bytes() == data
+        assert stat.S_IMODE((root / name).lstat().st_mode) == 0o644
+    for name, text in TEXTS:
+        assert (root / name).read_text() == text
+    for folder in FOLDERS:
+        assert (root / folder).is_dir()
+        assert list((root / folder).iterdir()) == []
+        assert stat.S_IMODE((root / folder).lstat().st_mode) == 0o755
+    assert sorted(path.name for path in root.iterdir()) == sorted(
+        [*FOLDERS, *[name for name, _ in CONFIGS], ".github"]
+    )
+    assert fs.existing_targets() == [
+        *[name for name, _ in CONFIGS],
+        *[folder for folder in ("risks", "issues", "findings", "controls", "acceptances")],
+        *[name for name, _ in TEXTS],
+    ]
+
+
+def test_a_second_run_changes_nothing_and_names_what_is_there(fs: RegisterFs, root: Path) -> None:
+    configs, texts = new_register_args()
+    fs.create_new_register(configs, texts)
+    before = snapshot(root)
+    with pytest.raises(RegisterExistsError, match=re.escape("bearing.yaml")):
+        fs.create_new_register(configs, texts)
+    assert snapshot(root) == before
+
+
+def test_the_second_check_refuses_a_target_that_appeared_after_the_first(
+    fs: RegisterFs, root: Path
+) -> None:
+    """The caller checked once, before its questions; the writer checks again before it creates
+    anything, so a late file is a plain refusal and not a half-written register."""
+    (root / "roles.yaml").write_text("someone else's\n")
+    before = snapshot(root)
+    with pytest.raises(RegisterExistsError, match=re.escape("roles.yaml")) as caught:
+        fs.create_new_register(*new_register_args())
+    assert not isinstance(caught.value, InitChangedError)
+    assert snapshot(root) == before
+
+
+def test_a_file_that_appears_after_the_second_check_is_never_overwritten_and_undoes_the_run(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / ".github").mkdir()
+    (root / ".github" / "FUNDING.yml").write_text("keep\n")
+    (root / "appetite.yaml").write_text("someone else's\n")
+    before = snapshot(root)
+    monkeypatch.setattr(RegisterFs, "require_free_targets", lambda self: None)
+    with pytest.raises(InitChangedError, match=re.escape("appetite.yaml")):
+        fs.create_new_register(*new_register_args())
+    assert snapshot(root) == before
+
+
+def test_a_folder_that_appears_after_the_second_check_is_refused_and_undone(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / "findings").mkdir()
+    before = snapshot(root)
+    monkeypatch.setattr(RegisterFs, "require_free_targets", lambda self: None)
+    with pytest.raises(InitChangedError, match="findings"):
+        fs.create_new_register(*new_register_args())
+    assert snapshot(root) == before
+
+
+def test_a_symlinked_github_folder_that_appears_after_the_check_is_not_followed(
+    fs: RegisterFs, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / ".github").symlink_to(elsewhere)
+    before = snapshot(root)
+    monkeypatch.setattr(RegisterFs, "require_free_targets", lambda self: None)
+    with pytest.raises(RegisterFsError, match="symlink"):
+        fs.create_new_register(*new_register_args())
+    assert list(elsewhere.iterdir()) == []
+    assert snapshot(root) == before
+
+
+# Each step the writer takes: three config files, five record folders, then the three text files,
+# each reaching its folder first (`.github` and `.github/workflows` for the first, `.github` for the
+# other two). A failure at any one of them must leave the folder as it was.
+STEPS = 3 + 5 + 3 + 2 + 2  # 15; a 16th step would never run, and the test would say so
+
+
+def fail_at(monkeypatch: pytest.MonkeyPatch, step: int, error: BaseException) -> None:
+    """Make the `step`th create (1-based, folders and files together) raise `error`."""
+    count = {"n": 0}
+    real_file = RegisterFs._create_file
+    real_folder = RegisterFs._make_folder
+
+    def wrap(real: Callable[..., Any]) -> Callable[..., Any]:
+        def inner(*args: Any, **kwargs: Any) -> Any:
+            count["n"] += 1
+            if count["n"] == step:
+                raise error
+            return real(*args, **kwargs)
+
+        return inner
+
+    monkeypatch.setattr(RegisterFs, "_create_file", staticmethod(wrap(real_file)))
+    monkeypatch.setattr(RegisterFs, "_make_folder", staticmethod(wrap(real_folder)))
+
+
+@pytest.mark.parametrize("existing_github", [False, True], ids=["no .github", "has .github"])
+@pytest.mark.parametrize("step", range(1, STEPS + 1))
+def test_a_failure_at_any_step_removes_everything_this_run_made(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch, step: int, existing_github: bool
+) -> None:
+    (root / "README.md").write_text("mine\n")
+    if existing_github:
+        (root / ".github").mkdir()
+        (root / ".github" / "FUNDING.yml").write_text("keep\n")
+    before = snapshot(root)
+    fail_at(monkeypatch, step, RegisterFsError("x", "can't be created"))
+    with pytest.raises(RegisterFsError, match="can't be created"):
+        fs.create_new_register(*new_register_args())
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("step", range(1, STEPS + 1))
+def test_ctrl_c_at_any_step_undoes_the_run_and_is_a_cancelled_prompt(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch, step: int
+) -> None:
+    before = snapshot(root)
+    fail_at(monkeypatch, step, KeyboardInterrupt())
+    with pytest.raises(PromptCancelledError, match="nothing was written"):
+        fs.create_new_register(*new_register_args())
+    assert snapshot(root) == before
+
+
+def test_a_failed_write_in_the_middle_removes_the_files_already_made(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = {"n": 0}
+    real = registerfs._write_all
+
+    def full_after_four(fd: int, data: bytes) -> None:
+        calls["n"] += 1
+        if calls["n"] == 5:
+            raise OSError(28, "no space")
+        real(fd, data)
+
+    monkeypatch.setattr(registerfs, "_write_all", full_after_four)
+    with pytest.raises(RegisterFsError, match="couldn't be written"):
+        fs.create_new_register(*new_register_args())
+    assert snapshot(root) == []
+
+
+@pytest.mark.parametrize("data", NOT_EMITTED, ids=lambda data: type(data).__name__)
+def test_a_new_register_refuses_a_config_that_is_not_emitted_and_creates_nothing(
+    fs: RegisterFs, root: Path, data: object
+) -> None:
+    configs, texts = new_register_args()
+    configs[1] = ("roles.yaml", data)  # type: ignore[assignment]
+    with pytest.raises(InputError, match="only from the emitter"):
+        fs.create_new_register(configs, texts)
+    assert snapshot(root) == []
+
+
+@pytest.mark.parametrize("data", NOT_RENDERED, ids=lambda data: type(data).__name__)
+def test_a_new_register_refuses_a_text_that_is_not_rendered_and_creates_nothing(
+    fs: RegisterFs, root: Path, data: object
+) -> None:
+    configs, texts = new_register_args()
+    texts[2] = (".github/CODEOWNERS", data)  # type: ignore[assignment]
+    with pytest.raises(InputError, match="render function"):
+        fs.create_new_register(configs, texts)
+    assert snapshot(root) == []
+
+
+def test_a_new_register_writes_only_its_own_names_and_nothing_over_the_limit(
+    fs: RegisterFs, root: Path
+) -> None:
+    configs, texts = new_register_args()
+    with pytest.raises(InputError, match="only its own files"):
+        fs.create_new_register([("evil.yaml", configs[0][1])], texts)
+    with pytest.raises(InputError, match="only its own files"):
+        fs.create_new_register(configs, [(".github/other", texts[0][1])])
+    with pytest.raises(RegisterFsError, match="larger than"):
+        fs.create_new_register(
+            [("bearing.yaml", forge_emitted_for_tests(b"x" * (MAX_BYTES + 1)))], texts
+        )
+    with pytest.raises(RegisterFsError, match="larger than"):
+        fs.create_new_register(
+            configs, [(texts[0][0], forge_rendered_for_tests("x" * (MAX_BYTES + 1)))]
+        )
+    assert snapshot(root) == []
+
+
+# -- errors the filesystem can raise while writing a new register ----------------------------
+
+
+@pytest.fixture
+def locked_root(root: Path) -> Iterator[Path]:
+    """A register folder that can be opened but not written to or searched."""
+    root.chmod(0o555)
+    yield root
+    root.chmod(0o755)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores folder permissions")
+def test_a_root_that_cannot_be_written_to_is_refused_with_nothing_changed(
+    fs: RegisterFs, locked_root: Path
+) -> None:
+    with pytest.raises(RegisterFsError, match=re.escape("bearing.yaml: can't be created")):
+        fs.create_new_register(*new_register_args())
+    with pytest.raises(RegisterFsError, match=re.escape("bearing.yaml: can't be created")):
+        fs.create_config("bearing.yaml", forge_emitted_for_tests(b"x\n"))
+    assert snapshot(locked_root) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores folder permissions")
+def test_a_github_folder_that_cannot_be_made_is_refused(fs: RegisterFs, locked_root: Path) -> None:
+    with pytest.raises(RegisterFsError, match=re.escape(".github: can't be created")):
+        fs.create_scaffold_file(".github/CODEOWNERS", forge_rendered_for_tests("x"))
+    assert snapshot(locked_root) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores folder permissions")
+def test_a_github_folder_that_cannot_be_opened_counts_as_in_the_way(
+    fs: RegisterFs, root: Path
+) -> None:
+    (root / ".github").mkdir()
+    (root / ".github").chmod(0)
+    try:
+        assert fs.existing_targets() == [".github"]
+    finally:
+        (root / ".github").chmod(0o755)
+
+
+def test_a_path_that_cannot_be_looked_at_counts_as_in_the_way(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = os.stat
+
+    def refuse_github(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if path == ".github":
+            raise PermissionError
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(registerfs.os, "stat", refuse_github)
+    assert fs.existing_targets() == [".github"]
+
+
+def test_an_undo_that_cannot_remove_a_file_does_not_hide_the_error_that_started_it(
+    fs: RegisterFs, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fail_at(monkeypatch, 5, RegisterFsError("x", "the failure that started it"))
+
+    def cannot_unlink(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(registerfs.os, "unlink", cannot_unlink)
+    with pytest.raises(RegisterFsError, match="the failure that started it"):
+        fs.create_new_register(*new_register_args())

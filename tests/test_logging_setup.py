@@ -1,9 +1,16 @@
+import io
 import json
 import logging
+import sys
 
 import pytest
 
-from bearing_register.logging_setup import configure_logging, new_request_id
+from bearing_register.logging_setup import (
+    JsonFormatter,
+    StderrHandler,
+    configure_logging,
+    new_request_id,
+)
 
 SECRET = "s3cr3t-token-value"  # noqa: S105  # a fake value the tests prove is never logged
 
@@ -81,3 +88,67 @@ def test_the_count_fields_are_allowed_and_a_path_field_is_not(
     (entry,) = records(capsys)
     assert (entry["errors"], entry["warnings"], entry["records"]) == (1, 2, 3)
     assert "path" not in entry
+
+
+def test_the_handler_writes_to_the_stderr_of_the_moment_not_the_one_at_configure_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stream swapped in after configuring (a test runner's capture, a wrapper) and an old one
+    closed: the record goes to the new one and logging reports no error of its own (the guard in
+    conftest.py fails a test whose handler fails, which is what the old handler did here)."""
+    first, second = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stderr", first)
+    logger = configure_logging("INFO")
+    monkeypatch.setattr(sys, "stderr", second)
+    first.close()
+    logger.info("after the swap", extra={"command": "brg"})
+    (entry,) = (json.loads(line) for line in second.getvalue().splitlines())
+    assert entry["event"] == "after the swap"
+    assert entry["command"] == "brg"
+
+
+def test_the_handler_follows_every_later_swap_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = configure_logging("INFO")
+    for event in ("one", "two", "three"):
+        stream = io.StringIO()
+        monkeypatch.setattr(sys, "stderr", stream)
+        logger.info(event)
+        assert [json.loads(line)["event"] for line in stream.getvalue().splitlines()] == [event]
+
+
+def test_a_failed_write_is_handed_to_handle_error_not_swallowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Logging's contract: when `emit` can't write, it calls `handleError` (which the guard in
+    conftest.py watches). A handler that dropped the failure would hide exactly this fault."""
+
+    class Broken:
+        def write(self, text: str) -> int:
+            raise OSError("no space")
+
+        def flush(self) -> None:
+            raise OSError("no space")
+
+    handler = StderrHandler()
+    handler.setFormatter(JsonFormatter())
+    seen: list[logging.LogRecord] = []
+    monkeypatch.setattr(handler, "handleError", seen.append)
+    monkeypatch.setattr(sys, "stderr", Broken())
+    record = logging.LogRecord("bearing_register", logging.INFO, "f.py", 1, "event", (), None)
+    handler.emit(record)
+    assert seen == [record]
+
+
+class TestLoggingStateDoesNotLeakBetweenTests:
+    """Two tests that must run in this order: the first changes the package logger the way every
+    CLI command does, the second finds it as a new session has it. conftest.py restores it."""
+
+    def test_first_configure_it_loudly(self) -> None:
+        configure_logging("DEBUG")
+        assert logging.getLogger("bearing_register").propagate is False
+
+    def test_then_it_is_back_as_it_was(self) -> None:
+        logger = logging.getLogger("bearing_register")
+        assert logger.handlers == []
+        assert logger.level == logging.NOTSET
+        assert logger.propagate is True

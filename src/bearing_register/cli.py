@@ -10,6 +10,7 @@ import typer
 from bearing_register import __version__
 from bearing_register.commands import evidence as evidence_command
 from bearing_register.commands import explain as explain_command
+from bearing_register.commands import init as init_command
 from bearing_register.commands import lint as lint_command
 from bearing_register.config import load_settings
 from bearing_register.errors import BearingRegisterError, PromptCancelledError
@@ -74,6 +75,25 @@ def main(
     """Bearing Register."""
     if context.invoked_subcommand is None:
         typer.echo(f"brg {__version__}: run `brg --help`")
+
+
+@app.command()
+def init(
+    root: Annotated[
+        Path | None,
+        typer.Option(
+            help="The folder to set up. Default: the current folder (never searched for)."
+        ),
+    ] = None,
+    default_branch: Annotated[
+        str | None,
+        typer.Option(
+            help="The default branch's name. Default: the remote's HEAD; brg asks if there is none."
+        ),
+    ] = None,
+) -> None:
+    """Set up an empty register and its GitHub workflow, CODEOWNERS and pull request template."""
+    _run("init", lambda: init_command.run(root, default_branch))
 
 
 @app.command()

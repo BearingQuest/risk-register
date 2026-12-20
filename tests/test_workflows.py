@@ -19,6 +19,9 @@ DAILY = WORKFLOW_DIR / "pip-audit-daily.yml"
 SCORECARD = WORKFLOW_DIR / "scorecard.yml"
 REVIEW = WORKFLOW_DIR / "claude-review.yml"
 DEPENDABOT = ROOT / ".github/dependabot.yml"
+AGENTS = ROOT / "AGENTS.md"
+# The workflow `brg init` writes: package data, scanned by zizmor from where it lives.
+TEMPLATE = "src/bearing_register/data/templates/bearing.yml"
 
 REQUIRED_CHECKS = {"check", "gitleaks", "semgrep", "pip-audit", "zizmor"}
 UPLOAD_JOBS = {"gitleaks", "semgrep"}
@@ -195,8 +198,23 @@ def test_zizmor_is_pinned_and_read_only() -> None:
     assert "permissions" not in job  # inherits the workflow's contents: read
     run = next(step["run"] for step in job["steps"] if "run" in step)
     assert re.fullmatch(
-        r"uvx --exclude-newer \d{4}-\d{2}-\d{2} zizmor@\d+\.\d+\.\d+ \.github", run.strip()
+        r"uvx --exclude-newer \d{4}-\d{2}-\d{2} zizmor@\d+\.\d+\.\d+ \.github "
+        + re.escape(TEMPLATE),
+        run.strip(),
     )
+
+
+def test_zizmor_scans_the_generated_workflow_template_where_it_lives() -> None:
+    """The template is package data under src/, read by `brg init`; zizmor is told its path, and no
+    copy of it is ever placed in .github/workflows (the repository's own workflows are not it)."""
+    assert (ROOT / TEMPLATE).is_file()
+    assert TEMPLATE in AGENTS.read_text(encoding="utf-8")
+    command = next(
+        line for line in AGENTS.read_text(encoding="utf-8").splitlines() if "zizmor@" in line
+    )
+    assert f".github {TEMPLATE}" in command
+    for path in WORKFLOW_DIR.iterdir():
+        assert "@@DEFAULT_BRANCH@@" not in path.read_text(encoding="utf-8")
 
 
 def test_check_runs_make_check_after_a_locked_sync() -> None:
