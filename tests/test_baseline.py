@@ -9,8 +9,11 @@ from _records import CANARY
 
 from bearing_register import git
 from bearing_register.core.baseline import (
+    ABSENT,
+    UNREADABLE,
     Baseline,
     RecordFacts,
+    parse_config,
     parse_files,
     parse_oids,
     parse_tree,
@@ -317,3 +320,45 @@ def test_parse_files_keeps_every_regular_file_by_path() -> None:
 def test_the_facts_never_show_a_title_or_status_in_a_repr() -> None:
     assert "secret" not in repr(RecordFacts("secret title", "secret-status"))
     assert "secret" not in repr(Baseline("compared", tip_facts={R1: RecordFacts("secret", "s")}))
+
+
+# -- a config file at the root of the default branch ---------------------------------------------
+
+
+def test_parse_config_gives_the_object_of_a_regular_file_and_absent_when_there_is_none() -> None:
+    oid = "c" * 40
+    output = entry_with("risks/R-0001-first.yaml", "a" * 40) + entry_with("bearing.yaml", oid)
+    assert parse_config(output, "bearing.yaml") == oid
+    assert parse_config(entry_with("bearing.yaml", oid, "100755"), "bearing.yaml") == oid
+    assert parse_config(entry_with("risks/R-0001-first.yaml", "a" * 40), "bearing.yaml") == ABSENT
+    assert parse_config(b"", "bearing.yaml") == ABSENT
+    assert parse_config(entry_with("sub/bearing.yaml", oid), "bearing.yaml") == ABSENT
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        b"120000 blob " + b"c" * 40 + b"\tbearing.yaml\x00",  # a symlink
+        b"160000 commit " + b"c" * 40 + b"\tbearing.yaml\x00",  # a submodule
+        b"040000 tree " + b"c" * 40 + b"\tbearing.yaml\x00",
+        entry_with("bearing.yaml/inside.yaml", "c" * 40),  # a folder with files under it
+        entry_with("bearing.yaml", "C" * 40),  # not a full lowercase object ID
+        entry_with("bearing.yaml", "c" * 39),
+        b"100644 blob\tbearing.yaml\x00",  # too few fields
+    ],
+)
+def test_parse_config_calls_anything_but_a_regular_file_unreadable(output: bytes) -> None:
+    assert parse_config(output, "bearing.yaml") == UNREADABLE
+
+
+def test_the_baseline_knows_the_tips_bearing_yaml_from_the_listing_it_already_reads(
+    tmp_path: Path,
+) -> None:
+    root = init_repo(tmp_path / "repo")
+    commit(root, {**FIRST, "bearing.yaml": "mode: live\ndefault_branch: main\n"})
+    found = resolve(root, None, BaselineOptions(default_branch="main"))
+    expected = run_git(root, "rev-parse", "HEAD:bearing.yaml")
+    assert found.tip_bearing == expected
+    bare = init_repo(tmp_path / "bare")
+    commit(bare, FIRST)
+    assert resolve(bare, None, BaselineOptions(default_branch="main")).tip_bearing == ABSENT

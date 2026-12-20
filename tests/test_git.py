@@ -127,7 +127,7 @@ def test_paths_come_after_a_double_dash(repo: Path, calls: list[Call]) -> None:
             assert "--" not in args
             continue
         folders = args[args.index("--") + 1 :]
-        assert folders == ["risks", "issues", "findings", "controls", "acceptances"]
+        assert folders == ["risks", "issues", "findings", "controls", "acceptances", "bearing.yaml"]
 
 
 def test_the_environment_is_built_not_inherited(
@@ -583,3 +583,22 @@ def test_git_going_missing_between_the_two_calls_gives_no_blobs(
 
     monkeypatch.setattr(git, "_command", command)
     assert read(blob_repo, {oid}, set()) is None
+
+
+def test_a_usual_run_starts_ten_git_processes_and_the_default_branchs_config_adds_none(
+    tmp_path: Path, calls: list[Call]
+) -> None:
+    options = BaselineOptions(default_branch="main")
+    bare = init_repo(tmp_path / "bare")
+    commit(bare, FILES)
+    lint(bare, options)
+    configured = init_repo(tmp_path / "configured")
+    commit(configured, {**FILES, "bearing.yaml": "mode: live\n"})
+    first = len(calls)
+    lint(configured, options)
+    assert first == 10
+    assert len(calls) - first == 10
+    assert [args[4] for args, _ in calls[-10:] if args[3] == "cat-file"] == [
+        "--batch-check",
+        "--batch",
+    ]

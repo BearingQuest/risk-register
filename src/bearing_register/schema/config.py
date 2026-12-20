@@ -329,7 +329,8 @@ class BearingConfig(RecordModel):
     )
     binary_allow: Items[Glob] | None = optional(
         "Paths from the repository root where a tracked binary file is allowed, such as "
-        "docs/readme/** (R14). Left out means none is allowed.",
+        "docs/readme/** (R14). Left out means none is allowed. Read from the default branch, so "
+        "a change takes effect after it merges.",
         proposal_name=True,
         proposal_type=True,
     )

@@ -36,6 +36,7 @@ ALLOWED = frozenset({"rev-parse", "merge-base", "symbolic-ref", "ls-tree", "cat-
 TIMEOUT_SECONDS = 10
 FSMONITOR_OFF = ("-c", "core.fsmonitor=false")
 HEAD = "HEAD"
+BEARING = "bearing.yaml"
 REMOTE_HEAD = "refs/remotes/origin/HEAD"
 _REF_PREFIXES = ("refs/heads/", "refs/remotes/")
 _HEADER_LIMIT = 200  # the longest `<oid> blob <size>` line there can be, with room to spare
@@ -151,11 +152,13 @@ def merge_base(root: Path, commit: str) -> str | None:
 
 
 def record_files(root: Path, commit: str) -> bytes | None:
-    """`git ls-tree -r -z` of the five record folders at `commit`, paths relative to `root`."""
+    """`git ls-tree -r -z` of the five record folders and `bearing.yaml` at `commit`, paths
+    relative to `root`. The config file comes with the same call, so the default branch's allow-list
+    costs no process of its own."""
     if OBJECT_ID.fullmatch(commit) is None:
         return None
     folders = [record_type.folder for record_type in RecordType]
-    return _git(["ls-tree", "-r", "-z", commit, "--", *folders], root)
+    return _git(["ls-tree", "-r", "-z", commit, "--", *folders, BEARING], root)
 
 
 def tracked_files(root: Path) -> bytes | None:

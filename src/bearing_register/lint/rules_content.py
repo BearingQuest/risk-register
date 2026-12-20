@@ -155,7 +155,10 @@ _ALLOWED_BINARY = f"{MAIN_BEARING}binary_allow:\n  - 'docs/**'\n"
     area="setup",
     title="A binary file is tracked outside the allow-list",
     why="This file is binary, and binary files are allowed only at the paths `binary_allow` lists.",
-    fix="Remove the file from the repository, or add its path to `binary_allow` in bearing.yaml.",
+    fix=(
+        "Remove the file from the repository, or add its path to `binary_allow` in bearing.yaml "
+        "in a pull request that merges first."
+    ),
     passing=GitExample(
         _tree((RISK_PATH, RISK), bearing=_ALLOWED_BINARY),
         main=(_tree((RISK_PATH, RISK), ("docs/logo.png", BINARY), bearing=_ALLOWED_BINARY),),
@@ -173,8 +176,13 @@ _ALLOWED_BINARY = f"{MAIN_BEARING}binary_allow:\n  - 'docs/**'\n"
         "committed is not seen: the check is made on the committed files, as CI sees them. "
         "`binary_allow` is a list of path patterns from the repository root (`docs/**` allows "
         "everything under `docs/`); left out, no binary file is allowed. The list is read from "
-        "the branch being linted, so a change to it is a change to review. Nothing is checked "
-        "when no folder is a git repository, or the repository has no commits yet."
+        "bearing.yaml on the default branch, not from the branch being linted, so a change to "
+        "`binary_allow` takes effect only after it merges: adding a binary file takes two pull "
+        "requests, the allow-list first and then the file. Only when the default branch has no "
+        "bearing.yaml yet, as on a first commit, is the branch's own copy used. If the default "
+        "branch's bearing.yaml is there but can't be loaded, or the comparison with the default "
+        "branch was skipped, the check does not run and BRG-W301 (or BRG-E301) says so. Nothing "
+        "is checked when no folder is a git repository, or the repository has no commits yet."
     ),
 )
 def binary_files(register: RegisterLoad) -> Iterable[Finding]:

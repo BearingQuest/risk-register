@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from bearing_register import git
-from bearing_register.core.baseline import Baseline, parse_oids, parse_tree
+from bearing_register.core.baseline import Baseline, parse_config, parse_oids, parse_tree
 from bearing_register.schema.config import BearingConfig
 
 SKIPPED_BASELINE = Baseline("skipped")
@@ -58,6 +58,7 @@ def resolve(root: Path, bearing: BearingConfig | None, options: BaselineOptions)
         options.require,
         parse_oids(tip_files),
         parse_oids(base_files),
+        tip_bearing=parse_config(tip_files, git.BEARING),
     )
 
 

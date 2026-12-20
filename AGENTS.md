@@ -88,9 +88,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     then `default_branch` in bearing.yaml, last because a pull request can edit it),
     `content.py` (what the default branch's records say and which tracked files are binary, from one
     `read_blobs` read; `read_facts` loads a blob like a working-tree file and a blob that fails is
-    left out; a failed read skips the baseline), `rules_content.py` (W120: a new record's title is
+    left out; `binary_allow` comes from the default branch's `bearing.yaml`, never the branch's own,
+    and only a tip with none falls back to the working tree's; a failed read, or a tip
+    `bearing.yaml` that does not load, skips the baseline), `rules_content.py` (W120: a new record's title is
     close to another's, naming the closest file; E202: a status move `allowed` does not permit,
-    against the merge-base; E109: a tracked binary file outside `binary_allow`; a finding names a
+    against the merge-base; E109: a tracked binary file outside the default branch's `binary_allow`; a finding names a
     file, a field or a second path, never a title, status or content),
     `rules_baseline.py` (E105: two files, one ID; E106: this branch adds an ID the default branch's tip
     already holds; E310: an ID at the merge-base has no file; W301 and E301: the comparison was

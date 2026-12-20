@@ -399,11 +399,131 @@ def test_a_pattern_in_binary_allow_lets_a_path_through_and_others_still_fail(
     assert sorted(p for p in binary_paths(root) if p) == ["tool.bin", "x/y.ico"]
 
 
-def test_the_allow_list_is_read_from_the_branch_being_linted(tmp_path: Path) -> None:
+def test_a_change_to_binary_allow_in_the_working_tree_does_not_help(tmp_path: Path) -> None:
     root = repo_with(tmp_path, {"logo.png": "\x00"})
     assert binary_paths(root) == ["logo.png"]
     (root / "bearing.yaml").write_text(MAIN + 'binary_allow:\n  - "*.png"\n', encoding="utf-8")
+    assert binary_paths(root) == ["logo.png"]
+
+
+# -- the allow-list is the default branch's, never the pull request's ----------------------------
+
+WIDE = MAIN + 'binary_allow:\n  - "**"\n'
+DOCS = MAIN + 'binary_allow:\n  - "docs/**"\n'
+BY_FLAG = BaselineOptions(default_branch="main")
+
+
+def pull_request(tmp_path: Path, main: Mapping[str, str], change: Mapping[str, str]) -> Path:
+    """`main` committed on the default branch; HEAD on a branch cut there, `change` committed."""
+    root = repo_with_history(tmp_path / "pr", (main,), 0)
+    commit(root, {**main, **change}, "the pull request")
+    return root
+
+
+def test_a_pull_request_that_adds_a_binary_and_widens_binary_allow_gets_e109(
+    tmp_path: Path,
+) -> None:
+    root = pull_request(
+        tmp_path,
+        {"bearing.yaml": MAIN, "README.md": "text\n"},
+        {"bearing.yaml": WIDE, "logo.png": "\x00"},
+    )
+    assert binary_paths(root) == ["logo.png"]
+
+
+def test_a_binary_listed_in_the_default_branchs_binary_allow_passes(tmp_path: Path) -> None:
+    root = pull_request(
+        tmp_path,
+        {"bearing.yaml": DOCS, "README.md": "text\n"},
+        {"docs/logo.png": "\x00", "tool.bin": "\x00"},
+    )
+    assert binary_paths(root) == ["tool.bin"]
+
+
+def test_the_default_branchs_list_wins_when_the_pull_request_narrows_it_too(
+    tmp_path: Path,
+) -> None:
+    root = pull_request(
+        tmp_path,
+        {"bearing.yaml": DOCS, "docs/logo.png": "\x00"},
+        {"bearing.yaml": MAIN},  # the branch drops the list; the default branch's still counts
+    )
     assert binary_paths(root) == []
+
+
+def test_a_default_branch_with_no_bearing_yaml_falls_back_to_the_working_trees(
+    tmp_path: Path,
+) -> None:
+    change = {"bearing.yaml": DOCS, "docs/logo.png": "\x00", "tool.bin": "\x00"}
+    root = pull_request(tmp_path / "with", {"README.md": "text\n"}, change)
+    assert binary_paths(root, BY_FLAG) == ["tool.bin"]
+    bare = {**change, "bearing.yaml": MAIN}
+    root = pull_request(tmp_path / "without", {"README.md": "text\n"}, bare)
+    assert binary_paths(root, BY_FLAG) == ["docs/logo.png", "tool.bin"]
+
+
+def break_the_tip_bearing_oversize() -> str:
+    return MAIN + "# " + "x" * 300_000 + "\n"
+
+
+@pytest.mark.parametrize(
+    "tip_bearing",
+    ["mode: [\n", MAIN + "surprise: 1\n", "mode: sometimes\n", "- not\n- a mapping\n"],
+    ids=["bad yaml", "unknown field", "bad value", "not a mapping"],
+)
+def test_a_default_branch_bearing_yaml_that_does_not_load_skips_and_never_falls_back(
+    tmp_path: Path, tip_bearing: str
+) -> None:
+    root = pull_request(
+        tmp_path,
+        {"bearing.yaml": tip_bearing, "README.md": "text\n"},
+        {"bearing.yaml": WIDE, "logo.png": "\x00"},
+    )
+    assert [f.code for f in lint(root, BY_FLAG).findings] == ["BRG-W301"]
+    required = lint(root, BaselineOptions(default_branch="main", require=True))
+    assert [f.code for f in required.findings] == ["BRG-E301"]
+    assert exit_status(required) == 1
+
+
+def test_an_oversize_default_branch_bearing_yaml_skips_and_never_falls_back(
+    tmp_path: Path,
+) -> None:
+    root = pull_request(
+        tmp_path,
+        {"bearing.yaml": break_the_tip_bearing_oversize()},
+        {"bearing.yaml": WIDE, "logo.png": "\x00"},
+    )
+    assert [f.code for f in lint(root, BY_FLAG).findings] == ["BRG-W301"]
+
+
+def test_a_default_branch_bearing_yaml_that_is_a_symlink_skips(tmp_path: Path) -> None:
+    root = init_repo(tmp_path / "link")
+    (root / "real.yaml").write_text(MAIN, encoding="utf-8")
+    (root / "bearing.yaml").symlink_to("real.yaml")
+    run_git(root, "add", "--all")
+    run_git(root, "commit", "--quiet", "-m", "the default branch")
+    run_git(root, "checkout", "--quiet", "-b", "work")
+    commit(root, {"bearing.yaml": WIDE, "logo.png": "\x00"}, "the pull request")
+    assert [f.code for f in lint(root, BY_FLAG).findings] == ["BRG-W301"]
+
+
+def test_a_skipped_baseline_runs_no_binary_check_and_reads_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: object, **kwargs: object) -> None:
+        raise AssertionError("git was read for a skipped baseline")
+
+    monkeypatch.setattr(git, "tracked_files", never)
+    monkeypatch.setattr(git, "read_blobs", never)
+    write_register(tmp_path, {"bearing.yaml": WIDE, "logo.png": "\x00"})  # not a repository
+    assert [f.code for f in lint(tmp_path, OPTIONS).findings] == ["BRG-W301"]
+
+
+def test_a_repository_whose_default_branch_cannot_be_named_runs_no_binary_check(
+    tmp_path: Path,
+) -> None:
+    root = repo_with(tmp_path, {"logo.png": "\x00"}, bearing="mode: live\n")
+    assert [f.code for f in lint(root, OPTIONS).findings] == ["BRG-W301"]
 
 
 def test_a_binary_file_that_is_not_committed_is_not_seen(tmp_path: Path) -> None:

@@ -21,6 +21,10 @@ from bearing_register.errors import InputError
 REGULAR_MODES = frozenset({"100644", "100755"})
 # A git object ID in full: SHA-1 (40) or SHA-256 (64), lowercase.
 OBJECT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+# What the default branch's tip holds at the root for one config file: nothing, something that is
+# not a regular file (a symlink, a folder), or a regular file (its object ID, never one of these).
+ABSENT = "absent"
+UNREADABLE = "unreadable"
 _FOLDERS = {record_type.folder: record_type for record_type in RecordType}
 
 
@@ -46,6 +50,7 @@ class Baseline:
     `--require-baseline`: a skipped baseline is then an error. `tip_oids` and `base_oids` map the
     same IDs to their object IDs, for reading the blobs. `tip_facts` and `base_facts` hold what the
     blobs say, for the IDs whose blob could be read and loaded; the others are absent.
+    `tip_bearing` is what the tip holds at `bearing.yaml`: `ABSENT`, `UNREADABLE` or an object ID.
     """
 
     state: Literal["compared", "skipped"]
@@ -56,6 +61,7 @@ class Baseline:
     base_oids: Mapping[RecordId, str] = field(default_factory=_empty, repr=False)
     tip_facts: Mapping[RecordId, RecordFacts] = field(default_factory=_empty, repr=False)
     base_facts: Mapping[RecordId, RecordFacts] = field(default_factory=_empty, repr=False)
+    tip_bearing: str = ABSENT
 
 
 def _blobs(output: bytes) -> Iterator[tuple[str, str]]:
@@ -82,6 +88,32 @@ def _blobs(output: bytes) -> Iterator[tuple[str, str]]:
         except UnicodeDecodeError:
             continue
         yield path, oid
+
+
+def parse_config(output: bytes, name: str) -> str:
+    """What `git ls-tree -r -z` output holds at the root file `name`: `ABSENT` when nothing is
+    there, the object ID when it is a regular file, and `UNREADABLE` when the path is anything
+    else (a symlink, a submodule, or a folder with files under it) or the entry is malformed."""
+    found = ABSENT
+    for entry in output.split(b"\x00"):
+        meta, tab, raw_path = entry.partition(b"\t")
+        if not tab:
+            continue
+        path = raw_path.decode("utf-8", "replace")
+        if path.startswith(f"{name}/"):
+            return UNREADABLE
+        if path != name:
+            continue
+        fields = meta.split(b" ")
+        oid = fields[2].decode("ascii", "replace") if len(fields) == 3 else ""
+        regular = (
+            len(fields) == 3
+            and fields[1] == b"blob"
+            and fields[0].decode("ascii", "replace") in REGULAR_MODES
+            and OBJECT_ID.fullmatch(oid) is not None
+        )
+        found = oid if regular else UNREADABLE
+    return found
 
 
 def parse_files(output: bytes) -> dict[str, str]:
