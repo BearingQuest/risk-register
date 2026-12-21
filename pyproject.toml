@@ -35,6 +35,7 @@ dev = [
 exclude-newer = "7 days"
 
 [tool.pytest.ini_options]
+markers = ["walkthrough: plays brg in a real pseudo-terminal; skipped where none can be opened"]
 testpaths = ["tests"]
 pythonpath = ["tests"]
 addopts = "--cov=bearing_register --cov-report=term-missing --cov-fail-under=85"

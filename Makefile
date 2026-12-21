@@ -6,7 +6,7 @@ SHELL := /bin/bash
 .PHONY: help check audit hooks fields
 
 help: ## List the targets
-	@grep -E '^[a-z0-9]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-6s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z0-9]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-12s %s\n", $$1, $$2 }'
 
 check: ## Ruff lint, ruff format check, mypy, then pytest with the coverage floor
 	uv run ruff check .
@@ -25,3 +25,9 @@ hooks: ## Use the committed hooks in .githooks (pre-push runs gitleaks)
 
 fields: ## Regenerate docs/fields.md from the record models
 	uv run python -m bearing_register.schema.fieldref > docs/fields.md
+
+# Needs a terminal that can open a pseudo-terminal (not the Claude sandbox). Options go in ARGS,
+# for example: make walkthrough ARGS="--keep --only 'Ctrl-C'"
+.PHONY: walkthrough
+walkthrough: ## Play brg init and brg new in a real terminal: PASS or FAIL per scenario
+	PYTHONPATH=tests uv run python -m walkthrough $(ARGS)
