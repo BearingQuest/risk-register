@@ -42,6 +42,31 @@ def _report(url: str) -> LinkReport:
     return analyze(url, _shorteners())
 
 
+# What each link rule flags, by code. The rules below and `link_codes` both read this table, so
+# `brg new` refuses and warns about exactly what `brg lint` would.
+LINK_FLAGS: dict[str, Callable[[LinkReport], bool]] = {
+    "BRG-E400": lambda report: report.scheme_problem,
+    "BRG-E401": lambda report: report.bare_ip,
+    "BRG-E402": lambda report: report.shortener,
+    "BRG-E403": lambda report: report.has_userinfo,
+    "BRG-E404": lambda report: report.host_problem,
+    "BRG-W406": lambda report: report.mixed_script,
+    "BRG-W407": lambda report: report.punycode and not report.mixed_script,
+}
+
+
+def link_codes(url: str) -> tuple[str, ...]:
+    """The codes of the link rules that flag `url`, in code order."""
+    report = _report(url)
+    return tuple(code for code, flagged in LINK_FLAGS.items() if flagged(report))
+
+
+def text_link_codes(text: str) -> tuple[str, ...]:
+    """The codes of the link rules that flag any `scheme://` link inside free text."""
+    found = {code for url in find_urls(text) for code in link_codes(url)}
+    return tuple(code for code in LINK_FLAGS if code in found)
+
+
 def _links(
     register: RegisterLoad, fields: frozenset[str] = LINK_FIELDS
 ) -> Iterator[tuple[LoadedRecord, Loc, LinkReport]]:
@@ -88,7 +113,7 @@ def _with_domains(action: str, url: str) -> dict[str, str]:
     failing={RISK_PATH: _linking("javascript:alert(1)")},
 )
 def link_is_https(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-E400", lambda report: report.scheme_problem)
+    return _flag(register, "BRG-E400", LINK_FLAGS["BRG-E400"])
 
 
 @rule(
@@ -103,7 +128,7 @@ def link_is_https(register: RegisterLoad) -> Iterable[Finding]:
     failing={RISK_PATH: _linking("https://2130706433/report")},
 )
 def link_is_not_an_address(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-E401", lambda report: report.bare_ip)
+    return _flag(register, "BRG-E401", LINK_FLAGS["BRG-E401"])
 
 
 @rule(
@@ -118,7 +143,7 @@ def link_is_not_an_address(register: RegisterLoad) -> Iterable[Finding]:
     failing={RISK_PATH: _linking("https://bit.ly/3abc")},
 )
 def link_is_not_shortened(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-E402", lambda report: report.shortener)
+    return _flag(register, "BRG-E402", LINK_FLAGS["BRG-E402"])
 
 
 @rule(
@@ -135,7 +160,7 @@ def link_is_not_shortened(register: RegisterLoad) -> Iterable[Finding]:
     failing={RISK_PATH: _linking("https://user:secret@example.org/report")},
 )
 def link_has_no_user_info(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-E403", lambda report: report.has_userinfo)
+    return _flag(register, "BRG-E403", LINK_FLAGS["BRG-E403"])
 
 
 @rule(
@@ -152,7 +177,7 @@ def link_has_no_user_info(register: RegisterLoad) -> Iterable[Finding]:
     failing={RISK_PATH: _linking("https://exa%6dple.org/report")},
 )
 def link_host_is_canonical(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-E404", lambda report: report.host_problem)
+    return _flag(register, "BRG-E404", LINK_FLAGS["BRG-E404"])
 
 
 def _outside_allow(register: RegisterLoad, action: EvidenceAction) -> Iterable[Finding]:
@@ -228,7 +253,7 @@ def evidence_link_is_allowed_warn(register: RegisterLoad) -> Iterable[Finding]:
     failing={RISK_PATH: _linking(f"https://{chr(0x430)}pple.com/report")},
 )
 def link_host_is_one_script(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-W406", lambda report: report.mixed_script)
+    return _flag(register, "BRG-W406", LINK_FLAGS["BRG-W406"])
 
 
 @rule(
@@ -249,4 +274,4 @@ def link_host_is_one_script(register: RegisterLoad) -> Iterable[Finding]:
     },
 )
 def link_host_is_not_punycode(register: RegisterLoad) -> Iterable[Finding]:
-    return _flag(register, "BRG-W407", lambda report: report.punycode and not report.mixed_script)
+    return _flag(register, "BRG-W407", LINK_FLAGS["BRG-W407"])
