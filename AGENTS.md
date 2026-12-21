@@ -39,7 +39,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     lists, the starting approvers, name lists, and the CODEOWNERS text from owners it is given; no
     I/O, no schema) and `triage.py` (what `brg new` asks and how it words a choice: the menu, the
     gap check on the first words of a title, whole words and case-insensitive, and the likelihood and
-    impact choice lines; `Decimal` only, no I/O)
+    impact choice lines; `Decimal` only, no I/O) and `rootcause.py` (the root-cause chain's rules, R21
+    to R24: at most five steps, "Step N of up to 5", the first and later questions with the last answer
+    shortened in double quotes (`shorten`: 60 characters, never inside a displayed character), what
+    ends the chain and as which status (a yes: `actionable`; the fifth answer: `step_limit`; `?`
+    alone: `follow_up`); the status words are the schema's and a test checks them; no I/O)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
@@ -154,6 +158,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
     first and refuse anything but a regular file, then open with `O_NONBLOCK`, then fstat and refuse
     if it is not the same file; a symlink the user names is followed)
+  - `commands/rootcause.py` - `ask_root_cause(ask)`: runs the root-cause chain through a `Prompter`
+    and returns a `RootCause` (not wired into `brg new` until PR 15). It writes nothing and catches no
+    prompt error: Ctrl-C, end of input and a third unusable answer leave the command and nothing is
+    saved, while `?` ends the chain and keeps the causes so far; the yes/no question has no default
+    and is not asked after the fifth answer
   - `cli.py` - the Typer app (`init`, `new`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
@@ -266,6 +275,13 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     unnameable default branch), the stubs (exit 1), the written file, the IDs (tree, tip, merge-base),
     nothing written before the last answer or on Ctrl-C, the warnings, a canary in no output or log,
     the exit codes 0, 1, 2 and 130, and `brg init` then `brg new` then `brg lint` on a feature branch
+  - `test_rootcause.py`, `test_rootcause_flow.py`, `test_prompt_wording.py` - the chain's rules (header,
+    both prompt texts, `shorten` at the limit and around combining marks, flags and modifiers, the
+    status words against the schema, an empty `causes` round-tripping); the runner with
+    `ScriptedPrompter` (yes at steps 1 to 4, the step limit, `?` at steps 1 to 5, an E410, empty or
+    too long answer refused and never echoed, cancellation); and R24: no string constant in `src/`
+    says "why" or "5-Whys" (docstrings aside), with the exempt files (`lint/`, `commands/explain.py`,
+    `schema/`) named and kept from prompting
   - `test_project_config.py` - `pyproject.toml` guardrails
   - `test_claude_settings.py` - `.claude/settings.json` keeps every deny, ask, Read() and Edit()
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and
