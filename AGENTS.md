@@ -304,7 +304,24 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and
     `AGENTS.md` keeps the rules the settings depend on
   - `test_readme.py` - keeps the README images, alt text and lockups intact
-  - `_proc.py` - the only place the tests start a process
+  - `_proc.py` - the only place the tests start a process, except `walkthrough/ptydriver.py`, which
+    starts the program under test in a pseudo-terminal (`pty.fork`, or pipes for its own checks)
+  - `walkthrough/` - the terminal walkthrough, a package (the one folder under `tests/` with an
+    `__init__.py`; test files there import as `walkthrough.<name>`). `scenarios.py` holds every
+    `brg init` and `brg new` scenario as data (steps: the text to wait for, then the answer, Enter
+    or Ctrl-C; the exit code; the files that must and must not exist; the commands to run after, for
+    example `brg lint --require-baseline` and its last line; a canary for each "never echoed"
+    check); `ptydriver.py` plays one program in a pseudo-terminal (echo off, so the screen holds only
+    what brg printed; every wait has a timeout and a stuck program is killed) and writes the
+    transcript (a secret answer is marked by its length, never recorded); `playback.py` builds each
+    scenario's temporary folder (the first scenario, a full `brg init`, is run once and copied by
+    the others; if it fails they are "not run") and checks the result; `__main__.py` is
+    `python -m walkthrough` (`--list`, `--only`, `--keep`, `--transcript PATH`). Test files:
+    `test_walkthrough.py` (one test per scenario, marked `walkthrough`; skipped with a reason where
+    no pseudo-terminal can be opened, such as the sandbox) and `test_runner.py` (the runner's own
+    checks: a wrong expected line fails, a step that never appears times out, a crash fails with the
+    transcript kept, a secret is never recorded; each on pipes, which the sandbox runs, and in a
+    pseudo-terminal). Unix only: where there is no `pty`, `make walkthrough` says so and exits 2
   - `conftest.py` - `--update-golden`; an autouse fixture that gives every test the `bearing_register`
     logger (handlers, level, propagate) as it found it; and a `pytest_runtest_call` hook that fails a
     test during which any logging handler failed (`Handler.handleError` is called), reporting only the
@@ -314,7 +331,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     subprocess (the underscore name keeps the probe out of a plain run)
 - `Makefile` - `make check` (ruff, mypy, pytest with the coverage floor), `make audit`
   (pip-audit, as in CI), `make hooks` (installs `.githooks/`), `make fields` (regenerates
-  `docs/fields.md`); `make help` lists them
+  `docs/fields.md`), `make walkthrough` (plays the interactive scenarios in a real terminal; run
+  it in a Mac or Linux terminal, not the sandbox); `make help` lists them
 - `.githooks/pre-push` - runs gitleaks on the commits being pushed
 - `.claude/settings.json` - shared Claude Code permissions (deny and ask rules, no allow
   rules) and the sandbox pilot; agents never edit it. Network access is enforced by
@@ -380,7 +398,11 @@ the version CI pins:
 - Push a branch with `git push origin <branch>`. Never use `-u` or `--set-upstream`: the
   sandbox can't write `.git/config`, so the push fails.
 - A test that needs a pseudo-terminal (pty) skips outside CI, with the reason in the skip
-  message, and runs in CI. The sandbox can't allocate a pty.
+  message, and runs in CI. The sandbox can't allocate a pty. The walkthrough tests
+  (`tests/walkthrough/`) are the one exception: they try to open a pty and run wherever one opens
+  (a Mac terminal, CI), and skip with the reason where none does.
+- A PR that adds or changes a question `brg init` or `brg new` asks (or any other interactive
+  prompt) adds or updates its scenario in `tests/walkthrough/scenarios.py`.
 - A test that says a value is never echoed, printed or logged uses a canary that can't appear in other
   output by chance: build it around `brgzq9` and keep the shape under test (`-brgzq9`, `brgzq9..x`,
   `$(brgzq9)`), and check it with `never_shown` in `tests/_canary.py`, which refuses a weak value and
