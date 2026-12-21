@@ -8,15 +8,19 @@ after the last answer, so nothing is saved for them. `?` is different: it ends t
 causes so far are kept.
 """
 
+from collections.abc import Callable
+
 from bearing_register.core import rootcause
 from bearing_register.prompts import Prompter
 from bearing_register.schema.issue import RootCause, RootCauseStatus
 
 
-def ask_root_cause(ask: Prompter) -> RootCause:
+def ask_root_cause(ask: Prompter, check: Callable[[str], str | None] | None = None) -> RootCause:
+    """Run the chain. `check` is passed to every cause question: a cause it refuses is asked
+    again, counted in the three attempts, and never echoed."""
     causes: list[str] = []
     for step in range(1, rootcause.MAX_STEPS + 1):
-        answer = ask.text(rootcause.prompt(step, causes[-1] if causes else None))
+        answer = ask.text(rootcause.prompt(step, causes[-1] if causes else None), check=check)
         if rootcause.follows_up(answer):
             return _chain(causes, rootcause.FOLLOW_UP)
         causes.append(answer)

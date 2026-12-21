@@ -33,8 +33,17 @@ class Prompter(Protocol):
         0-based index of the option chosen."""
         ...
 
-    def text(self, question: str, *, max_length: int = SHORT_ANSWER, required: bool = True) -> str:
-        """Free text. An empty answer is returned as "" when `required` is false."""
+    def text(
+        self,
+        question: str,
+        *,
+        max_length: int = SHORT_ANSWER,
+        required: bool = True,
+        check: Callable[[str], str | None] | None = None,
+    ) -> str:
+        """Free text. An empty answer is returned as "" when `required` is false. `check` sees a
+        non-empty answer that passed the other rules and returns a fixed sentence to refuse it,
+        or None to accept it; the sentence must not repeat the answer."""
         ...
 
     def confirm(self, question: str, *, default: bool | None = None) -> bool: ...
@@ -78,13 +87,22 @@ class _Asker:
 
         return self._ask("Enter a number", parse)
 
-    def text(self, question: str, *, max_length: int = SHORT_ANSWER, required: bool = True) -> str:
+    def text(
+        self,
+        question: str,
+        *,
+        max_length: int = SHORT_ANSWER,
+        required: bool = True,
+        check: Callable[[str], str | None] | None = None,
+    ) -> str:
         def parse(raw: str) -> str | _Refusal:
             answer = raw.strip()
-            if not answer and required:
-                return _Refusal("This can't be empty.")
+            if not answer:
+                return _Refusal("This can't be empty.") if required else answer
             if len(answer) > max_length:
                 return _Refusal(f"Keep it to {max_length} characters.")
+            if check is not None and (reason := check(answer)) is not None:
+                return _Refusal(reason)
             return answer
 
         return self._ask(question, parse)

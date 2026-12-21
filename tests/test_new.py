@@ -257,21 +257,21 @@ def test_the_menu_shows_four_choices_with_their_definitions(
 
 
 @pytest.mark.parametrize(
-    ("pick", "message"),
+    ("pick", "first_question"),
     [
-        ("2", "Issues are not available yet. Nothing was written."),
-        ("3", "Findings are not available yet. Nothing was written."),
-        ("4", "That path is not available yet. Nothing was written."),
+        ("2", "1/4 Title: what went wrong, in a few words"),
+        ("3", "1/5 Title: what was found, in a few words"),
+        ("4", "Did an audit, test, scan or review find this? (y/n)"),
     ],
 )
-def test_the_other_paths_say_not_available_yet_and_write_nothing(
-    root: Path, pick: str, message: str, capsys: pytest.CaptureFixture[str]
+def test_the_other_choices_go_on_to_their_own_first_question(
+    root: Path, pick: str, first_question: str
 ) -> None:
     before = files(root)
-    prompter = ScriptedPrompter([pick, TITLE, WHAT, "1", "3", "4"])
-    assert run(root, TODAY, None, prompter) == 1
-    assert capsys.readouterr().out.splitlines()[-1] == message
-    assert prompter.prompts == ["Enter a number"]
+    prompter = ScriptedPrompter([pick])
+    with pytest.raises(PromptCancelledError):
+        run(root, TODAY, None, prompter)
+    assert prompter.prompts == ["Enter a number", first_question]
     assert files(root) == before
 
 
@@ -378,6 +378,23 @@ def test_brg_fills_the_date_it_was_given(root: Path) -> None:
     assert "created: 2027-01-31\n" in written(root)[FILE]
 
 
+@pytest.mark.parametrize("where", ["title", "what"])
+def test_a_link_lint_refuses_inside_a_risk_answer_is_asked_again_and_never_echoed(
+    root: Path, where: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = f"See http://{TOKEN}.example.org/x for the details"
+    given = answers()
+    given[1:2] = [bad, TITLE] if where == "title" else [TITLE]
+    if where == "what":
+        given[2:3] = [bad, WHAT]
+    go(root, given)
+    captured = capsys.readouterr()
+    assert "That has a link brg can't accept" in captured.err
+    never_shown(bad, captured.out, captured.err)
+    result = lint(root, BaselineOptions(None, True))
+    assert (result.errors, result.warnings, result.records) == (0, 0, 1)
+
+
 def test_the_written_file_lints_clean_against_the_default_branch(root: Path) -> None:
     go(root, answers())
     result = lint(root, BaselineOptions(None, True))
@@ -398,21 +415,36 @@ def test_a_gap_title_is_offered_a_keep_or_switch_with_the_hint(
     assert len(written(root)) == 1
 
 
-def test_switching_a_gap_title_writes_nothing(
+def test_switching_a_gap_title_goes_on_as_a_finding_and_keeps_the_title(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    before = files(root)
-    prompter = ScriptedPrompter(answers(title="Lack of MFA on the admin console", gap="2"))
-    assert run(root, TODAY, None, prompter) == 1
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        "Findings are not available yet. Nothing was written."
-    )
-    assert prompter.prompts == [
+    title = "Lack of MFA on the admin console"
+    given = [
+        *answers(title=title, gap="2")[:3],
+        "Six admin accounts sign in with a password only.",
+        "3",
+        "",
+        "1",
+        "",
+        "",
+        "Nobody owned the rollout",
+        "y",
+        "Nothing covers it yet.",
+    ]
+    prompter = ScriptedPrompter(given)
+    assert run(root, TODAY, None, prompter) == 0
+    assert prompter.prompts[:4] == [
         "Enter a number",
         "1/5 Title: what could go wrong, in a few words",
         "Enter a number",
+        "2/5 What was found? A few sentences: what the audit, test, scan or review reported.",
     ]
-    assert files(root) == before
+    assert "1/5 Title: what was found" not in "".join(prompter.prompts)
+    assert written(root) == {}
+    (name,) = (root / "findings").iterdir()
+    assert name.name == "F-0001-lack-of-mfa-on-the-admin-console.yaml"
+    assert f'title: "{title}"\n' in name.read_text(encoding="utf-8")
+    capsys.readouterr()
 
 
 def test_the_gap_offer_is_one_number_then_enter_and_refuses_anything_else(
@@ -670,14 +702,6 @@ def test_the_command_line_writes_the_risk_with_the_clocks_date_and_exits_0(
     assert result.exit_code == 0, result.output
     assert f"Created risks/{FILE}" in result.output
     assert "created: 2026-12-20\n" in written(root)[FILE]
-
-
-def test_the_command_line_stub_exits_1(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    patch_terminal(monkeypatch, ["3"])
-    result = runner.invoke(app, ["new", "--root", str(root)])
-    assert result.exit_code == 1
-    assert "Findings are not available yet" in result.output
-    assert written(root) == {}
 
 
 def test_the_command_line_refuses_the_default_branch_with_exit_2(

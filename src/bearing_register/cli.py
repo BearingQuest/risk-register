@@ -112,7 +112,7 @@ def new(
         ),
     ] = None,
 ) -> None:
-    """Add a risk through five questions. Refuses on the default branch: create a branch first."""
+    """Add a risk, an issue or a finding. Refuses on the default branch: create a branch first."""
     # The clock is read here, once, so nothing below it depends on the time (core/ never does).
     _run("new", lambda: new_command.run(root, date.today(), default_branch))
 

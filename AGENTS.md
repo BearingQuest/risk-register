@@ -38,8 +38,11 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     in the first 8,000 bytes) and `roles.py` (what `brg init` offers and writes: the nine roles it
     lists, the starting approvers, name lists, and the CODEOWNERS text from owners it is given; no
     I/O, no schema) and `triage.py` (what `brg new` asks and how it words a choice: the menu, the
-    gap check on the first words of a title, whole words and case-insensitive, and the likelihood and
-    impact choice lines; `Decimal` only, no I/O) and `rootcause.py` (the root-cause chain's rules, R21
+    gap check on the first words of a title, whole words and case-insensitive, the likelihood and
+    impact choice lines, the date checks (ASCII `YYYY-MM-DD`; an event date not after today, a fix-by
+    date not before it), the six finding sources and the scanner ID check, the ranking of the closest
+    risks by `titles.similarity` and their choice line, the Not sure questions and the root-cause
+    summary; each check returns a fixed refusal sentence, never the answer; `Decimal` only, no I/O) and `rootcause.py` (the root-cause chain's rules, R21
     to R24: at most five steps, "Step N of up to 5", the first and later questions with the last answer
     shortened in double quotes (`shorten`: 60 characters, never inside a displayed character), what
     ends the chain and as which status (a yes: `actionable`; the fifth answer: `step_limit`; `?`
@@ -104,7 +107,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `ScriptedPrompter`; answers trimmed, length-limited (500; 4,000 for "what could happen") and
     refused if E410 would flag them, three tries a question; refuses to start with no terminal;
     Ctrl-C and end of input are `PromptCancelledError`; no flow logic, and no refused answer is
-    ever printed or logged
+    ever printed or logged; `text` takes an optional `check` that returns a fixed refusal sentence
+    (it counts toward the same three tries)
   - `lint/` - the rule registry and report; no file I/O: `registry.py` (`@rule`, `RULES`, `RESERVED`;
     registration fails at import for no Fix text, a bad or duplicate or reserved code, the wrong
     R38 area group, or no examples; `@rule` decorates a check, a function from the loaded register
@@ -118,7 +122,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     superseded by itself), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
     each reads the link fields of the records that loaded through `core/links.py`; a finding names
     the field, never the link or its host; the first warning rules; also each `scheme://` link
-    inside a free-text field; E405 and W405 read `evidence_domains` from `register.governing`, the
+    inside a free-text field; `LINK_FLAGS`, `link_codes` and `text_link_codes` are the one table
+    `brg new` also reads, so a link it accepts is one lint finds no error in; E405 and W405 read `evidence_domains` from `register.governing`, the
     default branch's, and do not run when it is undetermined), `rules_text.py` (E410: every value and key of every parsed file and
     every record file name; W411 and W420: the free-text fields of the records that loaded,
     `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
@@ -150,16 +155,20 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `brg lint`, `brg explain`, `brg evidence hash`, `brg init` and `brg new` do (`guard.py`:
     `require_bearing`, the refusal of a folder with no `bearing.yaml` that `lint` and `new` share,
     and `check_default_branch`; `new.py`: refuse a missing or bad config file and any place but a
-    branch that is not the default branch (R29), ask the menu and the five answers of a risk,
-    write once through `create_record` after the last answer, print the path, status and next step
-    (R27); `today` is an argument, read from the clock only in `cli.py`; `init.py`: refuse unless the folder is the top of a git
+    branch that is not the default branch (R29), ask the menu and then the five answers of a risk,
+    the four of an issue or the five of a finding (with the optional fix-by date and ticket link, the
+    root-cause chain and the risk to link to), or the Not sure questions (R20; three no answers
+    write nothing and exit 0), write once through `create_record` after the last answer, print the
+    path, status and next step (R27); `linking.py`: `ask_risk_link` (R25: the closest three active
+    risks of the working tree, one by ID, or none with a reason; never edits the risk, R26) and the
+    link checks every free-text answer and the ticket link get, through the lint rules' own table; `today` is an argument, read from the clock only in `cli.py`; `init.py`: refuse unless the folder is the top of a git
     working tree and no target exists, ask, build every file in memory, write through
     `create_new_register`; nothing is committed, pushed or fetched), called from `cli.py`; `evidence.py`'s `sha256_hex` is the one function
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
     first and refuse anything but a regular file, then open with `O_NONBLOCK`, then fstat and refuse
     if it is not the same file; a symlink the user names is followed)
   - `commands/rootcause.py` - `ask_root_cause(ask)`: runs the root-cause chain through a `Prompter`
-    and returns a `RootCause` (not wired into `brg new` until PR 15). It writes nothing and catches no
+    and returns a `RootCause` (`brg new` calls it for an issue and a finding; its optional `check` goes to every cause question). It writes nothing and catches no
     prompt error: Ctrl-C, end of input and a third unusable answer leave the command and nothing is
     saved, while `?` ends the chain and keeps the causes so far; the yes/no question has no default
     and is not asked after the fifth answer
@@ -268,11 +277,19 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     each existing target refused before a question, a target that appears later, the repository-top
     refusal, the sample stub, exit codes 0, 1, 2 and 130, no git command that writes, no answer in any
     output or log)
+  - `test_new_issue.py`, `test_new_finding.py`, `test_new_not_sure.py`, `test_new_checks.py`,
+    `_new_setup.py` - the issue and finding paths end to end (every question and its wording, dates,
+    the ticket link and links in text against lint, the scanner ID, the chain and `?`, the closest
+    risks, a risk by ID, no risk with a reason, closed risks never offered, the risk file untouched,
+    Ctrl-C at every question), R17's switch carrying the title, Not sure (each yes, three no, exit
+    0), `brg init` then each kind of record then `brg lint --require-baseline`, and the pure checks
+    (`check` in the prompt layer, the ranking, the date and scanner-ID tables, and every link of a
+    fixed table given the same verdict by the prompt and by lint)
   - `test_triage.py`, `test_new.py` - the menu and the gap check (every opening, whole words, no
     match inside a word), the choice lines (exact text, no float, trailing zeros), and `brg new` end
     to end: each refusal before a question (no `bearing.yaml`, a missing or bad config file, not a
     repository, detached HEAD, the default branch by flag, remote HEAD and `bearing.yaml`, an
-    unnameable default branch), the stubs (exit 1), the written file, the IDs (tree, tip, merge-base),
+    unnameable default branch), each menu choice reaching its first question, the written file, the IDs (tree, tip, merge-base),
     nothing written before the last answer or on Ctrl-C, the warnings, a canary in no output or log,
     the exit codes 0, 1, 2 and 130, and `brg init` then `brg new` then `brg lint` on a feature branch
   - `test_rootcause.py`, `test_rootcause_flow.py`, `test_prompt_wording.py` - the chain's rules (header,
