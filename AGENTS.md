@@ -24,7 +24,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     and `CONDITIONS` rows, and `missing`; `closed` and `superseded` inherit no earlier gate; field
     paths as in `docs/fields.md`; it reads no schema, a test checks the names; and the status moves,
     `allowed` with `BACK`: one tier forward, to `closed` or `superseded` from anywhere, a risk back
-    to `active`, nothing out of `closed` or `superseded`) and `links.py` (what
+    to `active`, nothing out of `closed` or `superseded`; and `moves`, the statuses `brg edit` offers: the `allowed` ones
+    from the merge-base status, without that status and the file's own) and `links.py` (what
     is wrong with a link: one parse, then the checks in a fixed order, ending in the shortener,
     punycode and mixed-script flags; standard library only, the shortener list is passed in;
     fetches nothing) and `text_safety.py` (the E410 character set, by Unicode category plus named
@@ -93,7 +94,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
     `read_bytes`, from a fixed allow-list of names)
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
-    line and quote style; no aliases, tags, merge keys or duplicate keys) and `emitter.py`: the one
+    line and quote style; no aliases, tags, merge keys or duplicate keys), and `has_comment`
+    (a `#` between two `yaml.scan` tokens, or in a block scalar's header line; a `#` inside a
+    scalar is text; PyYAML's parser drops comments, so it scans beside the loader) and `emitter.py`: the one
     way brg writes a record or config file (`emit(model)` returns an `Emitted`, read through
     `.content`: canonical bytes, free text always double-quoted, the E410 set refused, `computed`
     never written, nothing over `MAX_BYTES`; no I/O, no PyYAML). Only `emit` can make an `Emitted`
@@ -146,15 +149,19 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     skipped; a finding names a file, or "this branch"; these compare through `register.baseline`),
     `examples.py` (the valid records and roles.yaml the examples build on),
     `report.py` (`Finding`, `LintResult`, the message and totals lines; no color) and `runner.py`
-    (`lint(root, baseline)`: the loader's findings plus every check's, sorted once with
+    (`lint(root, baseline)`: `with_baseline` (the load with the default branch read, which `brg edit`
+    also uses) then `check`, the loader's findings plus every rule's, sorted once with
     `finding_order`; with no `baseline` options nothing is compared and W301 never appears, `brg lint`
     always passes them; `exit_status`: 1 only when an error exists); `registry.py`'s `GitExample` is an
     example that carries a git history for the rules that compare with the default branch (`brg explain`
     prints it as a short "History:" list before the files)
-  - `commands/` - `lint.py`, `explain.py`, `evidence.py`, `init.py`, `new.py` and `guard.py`: what
-    `brg lint`, `brg explain`, `brg evidence hash`, `brg init` and `brg new` do (`guard.py`:
-    `require_bearing`, the refusal of a folder with no `bearing.yaml` that `lint` and `new` share,
-    and `check_default_branch`; `new.py`: refuse a missing or bad config file and any place but a
+  - `commands/` - `lint.py`, `explain.py`, `evidence.py`, `init.py`, `new.py`, `edit.py`, `guard.py`
+    and `questions.py`: what `brg lint`, `brg explain`, `brg evidence hash`, `brg init`, `brg new`
+    and `brg edit` do (`guard.py`: `require_bearing`, the refusal of a folder with no `bearing.yaml`
+    that `lint`, `new` and `edit` share, `check_default_branch`, `require_config` (the three config
+    files must load) and `require_working_branch` (R29: a repository, a named branch, not the
+    default); `questions.py`: `ask_role`, `ask_level`, `build_model` and `warnings_for`, which `new`
+    and `edit` both ask and report through; `edit.py`: see below; `new.py`: refuse a missing or bad config file and any place but a
     branch that is not the default branch (R29), ask the menu and then the five answers of a risk,
     the four of an issue or the five of a finding (with the optional fix-by date and ticket link, the
     root-cause chain and the risk to link to), or the Not sure questions (R20; three no answers
@@ -167,12 +174,23 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
     first and refuse anything but a regular file, then open with `O_NONBLOCK`, then fstat and refuse
     if it is not the same file; a symlink the user names is followed)
+  - `commands/edit.py` - `brg edit <ID>` (R28): refuse before any question (a bad ID, no
+    `bearing.yaml`, a bad config file, the R29 branch checks, no such record, a record that did not
+    load or has two files, `closed` or `superseded`, an error-level finding in its own file, a
+    comment in the file), ask y/n (default no) if the file is not in brg's canonical layout, show the
+    statuses the record may move to (from the merge-base status; `accepted` only with an active
+    acceptance naming the risk), ask only the gate fields the move needs and the record lacks (one
+    table, worked out again after each answer), then read the file again, refuse if its bytes
+    changed, and write once through `replace_record`. The ID is never a path: the file is found among
+    the loaded records. A risk moved to `accepted` prints a note that brg does not enforce approvals
+    (the pull request review is the approval); it writes nothing but `status` and the fields asked
+    for, and never `computed`
   - `commands/rootcause.py` - `ask_root_cause(ask)`: runs the root-cause chain through a `Prompter`
     and returns a `RootCause` (`brg new` calls it for an issue and a finding; its optional `check` goes to every cause question). It writes nothing and catches no
     prompt error: Ctrl-C, end of input and a third unusable answer leave the command and nothing is
     saved, while `?` ends the chain and keeps the causes so far; the yes/no question has no default
     and is not asked after the fifth answer
-  - `cli.py` - the Typer app (`init`, `new`, `lint`, `explain`, `evidence hash`); the only place typed errors become
+  - `cli.py` - the Typer app (`init`, `new`, `edit`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged
@@ -285,6 +303,15 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     0), `brg init` then each kind of record then `brg lint --require-baseline`, and the pure checks
     (`check` in the prompt layer, the ranking, the date and scanner-ID tables, and every link of a
     fixed table given the same verdict by the prompt and by lint)
+  - `test_edit.py`, `test_edit_e2e.py`, `test_comment_detector.py`, `_edit_setup.py` - `brg edit`:
+    each refusal before a question (an ID that looks like a path among them), the menu from the
+    merge-base status, each risk gate (assessing, active with every response, mitigate with its
+    actions and milestones, transfer, superseded), a field already there never asked, the layout
+    question, `accepted` offered only with an active acceptance, the approval note, nothing written
+    before the last answer or on Ctrl-C (at every question), a file that changed while brg asked,
+    canaries in no output or log; `brg init`, `brg new`, then edit through each gate with
+    `brg lint --require-baseline` clean at each step (each step is committed on `main`, because E202
+    compares with the merge-base); and the comment detector's table (what is and is not a comment)
   - `test_triage.py`, `test_new.py` - the menu and the gap check (every opening, whole words, no
     match inside a word), the choice lines (exact text, no float, trailing zeros), and `brg new` end
     to end: each refusal before a question (no `bearing.yaml`, a missing or bad config file, not a
@@ -308,7 +335,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     starts the program under test in a pseudo-terminal (`pty.fork`, or pipes for its own checks)
   - `walkthrough/` - the terminal walkthrough, a package (the one folder under `tests/` with an
     `__init__.py`; test files there import as `walkthrough.<name>`). `scenarios.py` holds every
-    `brg init` and `brg new` scenario as data (steps: the text to wait for, then the answer, Enter
+    `brg init`, `brg new` and `brg edit` scenario as data (between runs a scenario can `Land` the
+    working tree on `main` and branch again, `Rewrite` a file by hand or `Create` one: edit judges a
+    move against the merge-base) (steps: the text to wait for, then the answer, Enter
     or Ctrl-C; the exit code; the files that must and must not exist; the commands to run after, for
     example `brg lint --require-baseline` and its last line; a canary for each "never echoed"
     check); `ptydriver.py` plays one program in a pseudo-terminal (echo off, so the screen holds only

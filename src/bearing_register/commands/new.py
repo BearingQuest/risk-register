@@ -18,33 +18,38 @@ names a field, never its text.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 import typer
-from pydantic import ValidationError
 
-from bearing_register import git
-from bearing_register.commands.guard import check_default_branch, require_bearing
+from bearing_register.commands.guard import (
+    NOT_COMPARED,
+    check_default_branch,
+    require_bearing,
+    require_config,
+    require_working_branch,
+)
 from bearing_register.commands.linking import (
     RiskLink,
     ask_risk_link,
-    link_warnings,
     refuse_text_links,
     refuse_ticket,
+)
+from bearing_register.commands.questions import (
+    ask_level,
+    ask_role,
+    build_model,
+    warnings_for,
 )
 from bearing_register.commands.rootcause import ask_root_cause
 from bearing_register.core import triage
 from bearing_register.core.ids import RecordType, next_id
-from bearing_register.core.scales import LIKELIHOOD_BANDS, Band, impact_bands
+from bearing_register.core.scales import LIKELIHOOD_BANDS, impact_bands
 from bearing_register.core.slug import slugify
-from bearing_register.core.text_safety import has_personal_data, has_phrase
-from bearing_register.errors import InputError
-from bearing_register.lint.baseline import BaselineOptions, default_branch_name, resolve
-from bearing_register.lint.report import Finding, render_finding
-from bearing_register.lint.rules_text import instruction_phrases
+from bearing_register.lint.baseline import BaselineOptions, resolve
 from bearing_register.prompts import LONG_ANSWER, Prompter, StdinPrompter
 from bearing_register.register import RegisterLoad, load_register
 from bearing_register.registerfs import open_register
@@ -58,24 +63,6 @@ log = logging.getLogger(__name__)
 
 TITLE_MAX = 200  # the model's limit for a title; the prompt's default is 500
 HORIZON_MONTHS = "12"
-_BAD_CONFIG = (
-    "bearing.yaml, roles.yaml and appetite.yaml must all be there and be valid; "
-    "run brg lint to see what is wrong, or brg init for a new register"
-)
-_NOT_A_REPOSITORY = "brg new needs a git repository: run git init, then create a branch"
-_NO_BRANCH = (
-    "brg can't tell which branch HEAD is on (it is detached, or the name is one brg can't use); "
-    "check out a branch first"
-)
-_NO_DEFAULT = (
-    "brg can't tell which branch is the default branch; pass --default-branch so it can "
-    "check you are not on it"
-)
-_ON_DEFAULT = "you are on the default branch; create a branch first, then run brg new again"
-_UNUSABLE = "brg could not use an answer; nothing was written"
-_NOT_COMPARED = (
-    "brg could not read the default branch, so it only checked this branch for IDs already used."
-)
 _NEXT = "Next: commit it on this branch and open a pull request. brg lint checks it there."
 _NEXT_FOLLOW_UP = (
     "Next: the root-cause chain is marked for follow-up. Finish it in the file, then commit it on "
@@ -134,13 +121,13 @@ def run(
         check_default_branch(default_branch)
     require_bearing(folder)
     loaded = load_register(folder)
-    roles, appetite = _config(loaded)
+    roles, appetite = require_config(loaded)
     options = BaselineOptions(default_branch)
-    _require_a_working_branch(folder, loaded, options)
+    require_working_branch(folder, loaded, options, "new")
     ask = prompter if prompter is not None else StdinPrompter()
     baseline = resolve(folder, loaded.bearing, options)
     if baseline.state == "skipped":
-        typer.echo(_NOT_COMPARED, err=True)
+        typer.echo(NOT_COMPARED, err=True)
     kind = ask.choice("What are you adding?", triage.menu_options())
     if kind == triage.NOT_SURE:
         sure = _not_sure(ask)
@@ -158,7 +145,7 @@ def run(
             made.record_type, str(made.record.id), slugify(made.record.title), emit(made.record)
         )
     path = f"{made.record_type.folder}/{name}"
-    warnings = _warnings(path, made.texts, made.ticket)
+    warnings = warnings_for(path, made.texts, made.ticket)
     log.debug("new_finished", extra={"command": "new", "exit_code": 0, "warnings": len(warnings)})
     _report(path, made, warnings)
     return 0
@@ -196,30 +183,6 @@ def _risk_choices(loaded: RegisterLoad) -> tuple[triage.RiskChoice, ...]:
     )
 
 
-def _config(loaded: RegisterLoad) -> tuple[RolesConfig, AppetiteConfig]:
-    """The roles and the appetite. The three config files must be there and load: the roles and
-    the impact bands come from them, and a register lint would refuse is not one to add to. A file
-    with any problem lint reports loads as `None`, so a missing or bad file is one check."""
-    if loaded.bearing is None or loaded.roles is None or loaded.appetite is None:
-        raise InputError(_BAD_CONFIG)
-    return loaded.roles, loaded.appetite
-
-
-def _require_a_working_branch(folder: Path, loaded: RegisterLoad, options: BaselineOptions) -> None:
-    """R29: brg never writes to the default branch. Refuse before any question when HEAD is
-    detached, the default branch can't be named, or HEAD is on it. No message names a branch."""
-    if not git.is_repository(folder):
-        raise InputError(_NOT_A_REPOSITORY)
-    current = git.current_branch(folder)
-    if current is None:
-        raise InputError(_NO_BRANCH)
-    default = default_branch_name(folder, loaded.bearing, options)
-    if default is None:
-        raise InputError(_NO_DEFAULT)
-    if current == default:
-        raise InputError(_ON_DEFAULT)
-
-
 def _ask_risk(ask: Prompter, setup: _Setup) -> _Made | _Switch:
     """The five answers of a risk (R16), numbered as they are asked. A title that reads like a
     gap is offered a switch to a finding (R17); the title goes with it."""
@@ -238,11 +201,11 @@ def _ask_risk(ask: Prompter, setup: _Setup) -> _Made | _Switch:
         check=refuse_text_links,
     )
     owner = _ask_owner(ask, setup, "3/5")
-    likelihood = _ask_level(
+    likelihood = ask_level(
         ask, "4/5 Likelihood in the next 12 months", LIKELIHOOD_BANDS, triage.likelihood_line
     )
     edges = setup.appetite.default
-    impact = _ask_level(
+    impact = ask_level(
         ask,
         "5/5 Impact if it happens",
         impact_bands(edges.medium_from, edges.high_from, edges.critical_from),
@@ -277,7 +240,7 @@ def _ask_issue(ask: Prompter, setup: _Setup) -> _Made:
     fix_by, ticket = _ask_optional(ask, setup.today)
     cause = ask_root_cause(ask, refuse_text_links)
     link = ask_risk_link(ask, title, setup.risks)
-    issue = _model(
+    issue = build_model(
         Issue.model_validate,
         {
             "id": next_id(RecordType.ISSUE.prefix, setup.used),
@@ -330,7 +293,7 @@ def _ask_finding(ask: Prompter, setup: _Setup, title: str | None) -> _Made:
     fix_by, ticket = _ask_optional(ask, setup.today)
     cause = ask_root_cause(ask, refuse_text_links)
     link = ask_risk_link(ask, title, setup.risks)
-    finding = _model(
+    finding = build_model(
         FindingRecord.model_validate,
         {
             "id": next_id(RecordType.FINDING.prefix, setup.used),
@@ -357,8 +320,7 @@ def _ask_finding(ask: Prompter, setup: _Setup, title: str | None) -> _Made:
 
 def _ask_owner(ask: Prompter, setup: _Setup, number: str) -> str:
     """The owning role, from `roles.yaml` only."""
-    roles = list(setup.roles.roles)
-    return roles[ask.choice(f"{number} Owning role, from roles.yaml", roles)]
+    return ask_role(ask, setup.roles, f"{number} Owning role, from roles.yaml")
 
 
 def _ask_event_date(ask: Prompter, question: str, today: date) -> str:
@@ -429,18 +391,12 @@ def _texts(
     return (*start, *reason, *causes)
 
 
-def _ask_level(
-    ask: Prompter, question: str, bands: Sequence[Band], line: Callable[[Band], str]
-) -> str:
-    return bands[ask.choice(question, [line(band) for band in bands])].level.value
-
-
 def _risk(
     new_id: str, title: str, what: str, owner: str, likelihood: str, impact: str, today: date
 ) -> Risk:
     """The model, built from text as the loader would give it. An answer the model refuses ends
     the run with a fixed sentence: the answer is not echoed."""
-    return _model(
+    return build_model(
         Risk.model_validate,
         {
             "id": new_id,
@@ -455,27 +411,6 @@ def _risk(
             "created": today.isoformat(),
         },
     )
-
-
-def _model[T](validate: Callable[[dict[str, object]], T], data: dict[str, object]) -> T:
-    try:
-        return validate(data)
-    except ValidationError:
-        raise InputError(_UNUSABLE) from None
-
-
-def _warnings(path: str, texts: Sequence[tuple[str, str]], ticket: str | None) -> list[str]:
-    """The warnings lint would give this file: W411 and W420 for the text fields, W406 and W407
-    for a link, each worded by the rule itself (a field name and a fixed sentence, never the
-    text)."""
-    found: list[Finding] = []
-    for name, text in texts:
-        if has_phrase(text, instruction_phrases()):
-            found.append(Finding("BRG-W411", path, None, name))
-        if has_personal_data(text):
-            found.append(Finding("BRG-W420", path, None, name))
-    found += link_warnings(path, texts, ticket)
-    return [render_finding(finding) for finding in found]
 
 
 def _report(path: str, made: _Made, warnings: Sequence[str]) -> None:

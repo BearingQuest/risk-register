@@ -163,6 +163,21 @@ def allowed(record_type: RecordType, before: str, after: str) -> bool:
     ).get(before, ())
 
 
+def moves(record_type: RecordType, base: str, current: str) -> tuple[str, ...]:
+    """The statuses `brg edit` offers, in lifecycle order.
+
+    `base` is the status on the default branch's merge-base, because E202 compares with that and
+    not with the file as it now stands; `current` is the file's own status. Neither is offered, and
+    a status is offered only if `allowed` permits the move from `base`.
+    """
+    return tuple(
+        status
+        for tier in TIERS[record_type]
+        for status in tier
+        if status not in (base, current) and allowed(record_type, base, status)
+    )
+
+
 def missing(
     record_type: RecordType, status: str, data: Mapping[str, object]
 ) -> tuple[Missing, ...]:

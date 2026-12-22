@@ -124,3 +124,26 @@ def test_a_small_edge_keeps_its_decimals() -> None:
     ]
     assert lines[0] == "Very low: under $0.50 a loss"
     assert lines[1] == "Low: $0.50 to under $5 a loss"
+
+
+@pytest.mark.parametrize("text", ["2020-01-01", "2026-12-21", "2099-12-31", "2028-02-29"])
+def test_a_due_date_may_be_past_today_or_future(text: str) -> None:
+    assert triage.refuse_due_date(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "2027-3-1",
+        "27-03-31",
+        "2027/03/31",
+        "2027-02-30",
+        "2027-13-01",
+        "٢٠٢٧-٠٣-٣١",
+        "tomorrow",
+        " 2027-03-31",
+    ],
+)
+def test_a_due_date_must_be_ascii_year_month_day_and_a_real_day(text: str) -> None:
+    assert triage.refuse_due_date(text) == triage.NOT_A_DATE
