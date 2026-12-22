@@ -9,6 +9,7 @@ from typing import Annotated, NoReturn
 import typer
 
 from bearing_register import __version__
+from bearing_register.commands import edit as edit_command
 from bearing_register.commands import evidence as evidence_command
 from bearing_register.commands import explain as explain_command
 from bearing_register.commands import init as init_command
@@ -115,6 +116,25 @@ def new(
     """Add a risk, an issue or a finding. Refuses on the default branch: create a branch first."""
     # The clock is read here, once, so nothing below it depends on the time (core/ never does).
     _run("new", lambda: new_command.run(root, date.today(), default_branch))
+
+
+@app.command()
+def edit(
+    record_id: Annotated[str, typer.Argument(help="The record's ID, for example R-0042.")],
+    root: Annotated[
+        Path | None,
+        typer.Option(help="The register folder. Default: the current folder (never searched for)."),
+    ] = None,
+    default_branch: Annotated[
+        str | None,
+        typer.Option(
+            help="The default branch's name, which brg never writes to. Default: the remote's "
+            "HEAD, then the default_branch in bearing.yaml."
+        ),
+    ] = None,
+) -> None:
+    """Add the fields a record's next status needs. Refuses on the default branch."""
+    _run("edit", lambda: edit_command.run(root, record_id, default_branch))
 
 
 @app.command()
