@@ -9,7 +9,7 @@ import pytest
 from _canary import TOKEN, never_shown
 from _edit_setup import risk_at
 from _git import git
-from _new_setup import StopAt, files
+from _new_setup import StopAt, files, make_root, seed_risk
 from _renumber_setup import (
     ISSUE_PATH,
     MAIN_PATH,
@@ -20,6 +20,7 @@ from _renumber_setup import (
     collision,
     commit_all,
     errors,
+    findings,
     read,
     renumber,
     take_on_main,
@@ -33,6 +34,7 @@ from bearing_register.core.renumber import CANT_TELL, MERGED
 from bearing_register.errors import InputError, PromptCancelledError, RegisterFsError
 from bearing_register.prompts import ScriptedPrompter
 from bearing_register.register import load_register
+from bearing_register.registerfs import RegisterFs
 
 SECOND = "risks/R-0001-second-copy.yaml"
 
@@ -102,8 +104,6 @@ def test_the_default_branchs_own_record_is_not_in_this_tree(root: Path) -> None:
 
 
 def test_a_record_with_no_clash_can_be_renumbered_too(tmp_path: Path) -> None:
-    from _new_setup import make_root, seed_risk
-
     folder = make_root(tmp_path)
     seed_risk(folder)
     assert renumber(folder) == 0
@@ -173,7 +173,10 @@ def test_a_chosen_file_that_names_its_own_id_keeps_that_reference_and_lists_it(
     moved = read(root, SECOND.replace("R-0001", NEW_ID))
     assert f"id: {NEW_ID}\n" in moved
     assert "  - R-0001\n" in moved
-    assert f"{SECOND}: related[]" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    left = out.split("(check each by hand):")[1]
+    assert f"{SECOND.replace('R-0001', NEW_ID)}: related[]" in left  # where the file is now
+    assert SECOND not in left  # not the path it had
 
 
 def test_the_choice_lists_both_files_by_name(root: Path) -> None:
@@ -397,6 +400,19 @@ def test_a_mention_in_free_text_is_listed_by_field_and_left_alone(
     assert "See R-0001" not in out  # the text is never printed
 
 
+def test_the_renumbered_records_own_free_text_is_listed_under_its_new_path(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = read(root, RISK_PATH).replace("Because staff", f"Because of {RISK_ID}, staff")
+    (root / RISK_PATH).write_text(text, encoding="utf-8")
+    renumber(root)
+    out = capsys.readouterr().out
+    listed = out.split("(check them by hand):")[1]
+    assert f"{NEW_RISK_PATH}: what_could_happen" in listed
+    assert RISK_PATH not in listed  # the old path no longer exists
+    assert f"Because of {RISK_ID}, staff" in read(root, NEW_RISK_PATH)  # and the text is as it was
+
+
 def test_a_longer_id_is_not_a_mention(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     text = read(root, ISSUE_PATH).replace("The nightly backup job", "See R-00012: the backup job")
     (root / ISSUE_PATH).write_text(text, encoding="utf-8")
@@ -452,6 +468,47 @@ def test_a_write_that_fails_partway_puts_everything_back(
         renumber(root)
     monkeypatch.setattr("bearing_register.registerfs.os.replace", real)
     assert files(root) == before
+
+
+# -- a kill partway: what is left, and what lint says about it -----------------------------
+
+
+def killed_before_the_old_file_goes(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a kill after the new file is made and before the old one is removed: nothing is
+    undone, as it would not be."""
+    monkeypatch.setattr(RegisterFs, "_undo_renumber", lambda self, made, steps: None)
+
+    def killed(self: RegisterFs, record_type: object, filename: str) -> None:
+        raise OSError("killed")
+
+    monkeypatch.setattr(RegisterFs, "_remove_record", killed)
+    with pytest.raises(RegisterFsError):
+        renumber(folder)
+
+
+def test_a_kill_with_a_clash_leaves_one_record_in_two_files_under_two_ids(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    killed_before_the_old_file_goes(root, monkeypatch)
+    assert (root / RISK_PATH).exists()
+    assert (root / NEW_RISK_PATH).exists()
+    # Two different IDs, so BRG-E105 does not fire: the old file is still the E106 clash, and the
+    # two files with one title are only a warning.
+    assert findings(root) == [
+        ("BRG-E106", RISK_PATH),
+        ("BRG-W120", RISK_PATH),
+        ("BRG-W120", NEW_RISK_PATH),
+    ]
+
+
+def test_a_kill_without_a_clash_leaves_only_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = make_root(tmp_path)
+    seed_risk(folder)
+    killed_before_the_old_file_goes(folder, monkeypatch)
+    assert findings(folder) == [("BRG-W120", RISK_PATH), ("BRG-W120", NEW_RISK_PATH)]
+    assert "BRG-E105" not in [code for code, _ in findings(folder)]
 
 
 # -- the checks on the rewritten body (reached only if the rewrite goes wrong) ------------

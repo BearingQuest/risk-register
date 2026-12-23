@@ -399,8 +399,11 @@ class RegisterFs:
 
         If anything fails, including Ctrl-C, what this call did is undone newest first: the old file
         is made again, each replaced file gets its `before` bytes back, the new file is removed.
-        Undoing is best effort, as in `create_new_register`. A kill can leave both the old and the
-        new file; lint then reports one ID in two files (BRG-E105) and the next run asks which.
+        Undoing is best effort, as in `create_new_register`. A kill between making the new file and
+        removing the old one leaves the same record in both files under two different IDs, so
+        BRG-E105 does not fire: lint may show only a W120 warning (and BRG-E106 on the old file when
+        the ID was a clash). The recovery is to delete the old file by hand; running `brg renumber`
+        again would make a second copy under the next ID.
         """
         record_type = old.record_type
         new_content = _require_emitted(old.data).content

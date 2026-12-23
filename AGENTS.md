@@ -64,8 +64,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     name, the bytes it must still hold, and an `Emitted`): everything checked in memory, every file read
     again (a changed one refuses the call), then the new file made (O_EXCL), each referring file replaced
     and the old file removed last; any failure or Ctrl-C puts replaced files back, makes the old file
-    again and removes the new one, newest first; a kill can leave the old and the new file, which lint
-    reports as E105.
+    again and removes the new one, newest first; a kill between making the new file and removing the old one leaves the same record in
+    both files under two different IDs, so E105 does not fire (lint may show only a W120 warning, and
+    E106 on the old file for a clash): the recovery is to delete the old file by hand, not to run
+    `brg renumber` again, which makes a second copy under the next ID.
     `create_new_register` is what `brg init` calls: everything checked in memory, `require_free_targets`
     again, then each target created in a fixed order with no overwrite (O_EXCL, no symlink followed;
     `.github` and `.github/workflows` are reused if they are real folders), and what the run made is
@@ -205,18 +207,18 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     saved, while `?` ends the chain and keeps the causes so far; the yes/no question has no default
     and is not asked after the fifth answer
   - `commands/renumber.py` - `brg renumber <ID>` (R10): the refusals of edit before any question (and a
-  default branch brg could not read, a record file that does not load, an error-level finding in the
-  record's own file except E105 and E106, a comment in any file it would rewrite, naming the files);
-  the files holding the ID come from the loaded names, never from the typed text; a record the
-  merge-base holds is merged and refused, renamed since or not (merged IDs never change), and with two
-  or more files holding the ID the one at the merge-base path is left alone and, if none is there,
-  brg refuses; two new files are listed for a
-  numbered choice, and then no reference is rewritten (it could mean either) but each is listed;
-  otherwise every reference `schema.refs.ref_locations` finds is rewritten; one y/n (default no) lists
-  every file that will be reformatted; every body is built first (`emit`, `computed` never written),
-  then one `renumber_record` call; free-text mentions are listed by file and field, never changed. The
-  prompter is made only when a question is asked
-- `cli.py` - the Typer app (`init`, `new`, `edit`, `renumber`, `lint`, `explain`, `evidence hash`); the only place typed errors become
+    default branch brg could not read, a record file that does not load, an error-level finding in the
+    record's own file except E105 and E106, a comment in any file it would rewrite, naming the files);
+    the files holding the ID come from the loaded names, never from the typed text; a record the
+    merge-base holds is merged and refused, renamed since or not (merged IDs never change), and with two
+    or more files holding the ID the one at the merge-base path is left alone and, if none is there,
+    brg refuses; two new files are listed for a
+    numbered choice, and then no reference is rewritten (it could mean either) but each is listed;
+    otherwise every reference `schema.refs.ref_locations` finds is rewritten; one y/n (default no) lists
+    every file that will be reformatted; every body is built first (`emit`, `computed` never written),
+    then one `renumber_record` call; free-text mentions are listed by file and field, never changed. The
+    prompter is made only when a question is asked
+  - `cli.py` - the Typer app (`init`, `new`, `edit`, `renumber`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged

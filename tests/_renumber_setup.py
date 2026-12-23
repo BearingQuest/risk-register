@@ -78,3 +78,9 @@ def errors(folder: Path) -> list[str]:
     """The codes of the errors `brg lint --require-baseline` reports, in order."""
     result = lint(folder, BaselineOptions(require=True))
     return [finding.code for finding in result.findings if finding.code.startswith("BRG-E")]
+
+
+def findings(folder: Path) -> list[tuple[str, str | None]]:
+    """Every finding of `brg lint --require-baseline` as (code, path), in output order."""
+    result = lint(folder, BaselineOptions(require=True))
+    return [(finding.code, finding.path) for finding in result.findings]

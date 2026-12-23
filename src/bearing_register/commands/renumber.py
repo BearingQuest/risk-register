@@ -200,7 +200,7 @@ def run(
         f"{record_type.folder}/{new_name}",
         [(target.entry.path, target.refs) for target in targets[1:]],
         notes,
-        [f"{record_type.folder}/{new_name}" if path == chosen else path for path in reformatted],
+        reformatted,
     )
     return 0
 
@@ -305,20 +305,25 @@ def _report(
     reformatted: list[str],
 ) -> None:
     """The old and new ID and path, each file changed with its field names, what was left alone,
-    and what is left to do."""
+    and what is left to do. Every path is where the file is now: the renumbered record's old path
+    is shown as its new one in every list."""
+
+    def now(path: str) -> str:
+        return new_path if path == old_path else path
+
     typer.echo(f"Renumbered {old} to {new_id}")
     typer.echo(f"  {old_path} -> {new_path}")
     for path, locs in changed:
         fields = ", ".join(sorted({field_path(loc) for loc in locs}))
-        typer.echo(f"  updated {path}: {fields}")
+        typer.echo(f"  updated {now(path)}: {fields}")
     if reformatted:
-        typer.echo("  rewritten in brg's standard layout: " + ", ".join(reformatted))
+        typer.echo("  rewritten in brg's standard layout: " + ", ".join(map(now, reformatted)))
     if notes.left:
         typer.echo(_AMBIGUOUS.format(old=old))
-        for path, locs in sorted(notes.left.items()):
+        for path, locs in sorted((now(path), locs) for path, locs in notes.left.items()):
             typer.echo(f"  {path}: {', '.join(sorted({field_path(loc) for loc in locs}))}")
     if notes.free_text:
         typer.echo(_FREE_TEXT)
-        for path, name in notes.free_text:
+        for path, name in sorted((now(path), name) for path, name in notes.free_text):
             typer.echo(f"  {path}: {name}")
     typer.echo(_NEXT)

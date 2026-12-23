@@ -264,6 +264,27 @@ MUTANTS = [
         COMMAND_TESTS,
     ),
     Mutant(
+        "the report names the renumbered record by its old path",
+        RENUMBER,
+        "        return new_path if path == old_path else path\n",
+        "        return path\n",
+        COMMAND_TESTS,
+    ),
+    Mutant(
+        "the free-text list names the renumbered record by its old path",
+        RENUMBER,
+        "sorted((now(path), name) for path, name in notes.free_text)",
+        "sorted((path, name) for path, name in notes.free_text)",
+        COMMAND_TESTS,
+    ),
+    Mutant(
+        "the list of references left names the renumbered record by its old path",
+        RENUMBER,
+        "sorted((now(path), locs) for path, locs in notes.left.items())",
+        "sorted((path, locs) for path, locs in notes.left.items())",
+        COMMAND_TESTS,
+    ),
+    Mutant(
         "a longer ID counts as a mention",
         CORE,
         "(?![0-9])",
