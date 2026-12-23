@@ -22,6 +22,7 @@ EMPTY = "empty repository"
 SUBFOLDER = "empty repository, run from a subfolder"
 TEMPLATE_MAIN = "register from the full brg init run, on main"
 TEMPLATE_BRANCH = "register from the full brg init run, on a feature branch"
+RISK_MAIN = "register with R-0001 (identified) on main, on a feature branch"
 BRANCH = "feat/new-record"
 CHOICE_PROMPT = "Enter a number: "
 
@@ -57,10 +58,39 @@ class Command:
 
 
 @dataclass(frozen=True)
+class Land:
+    """Not a run of `brg`: commit the working tree, bring `main` up to it and start a new branch.
+
+    `brg edit` judges a status move against the default branch's merge-base, so a second move needs
+    the first to be on the default branch, as it is once the pull request is merged."""
+
+
+@dataclass(frozen=True)
+class Rewrite:
+    """Not a run of `brg`: change a file in the working tree by hand (`old` must be in it)."""
+
+    path: str
+    old: str
+    new: str
+
+
+@dataclass(frozen=True)
+class Create:
+    """Not a run of `brg`: add a file by hand, one `brg` cannot write yet (an acceptance)."""
+
+    path: str
+    text: str
+
+
+# What a scenario does, in order: runs of brg, commands that follow it, and the hand edits between.
+Action = Run | Command | Land | Rewrite | Create
+
+
+@dataclass(frozen=True)
 class Scenario:
     name: str
     setup: str
-    runs: tuple[Run, ...]
+    runs: tuple[Action, ...]
     must_exist: tuple[str, ...] = ()  # paths or globs, relative to the folder
     must_not_exist: tuple[str, ...] = ()
     unchanged: bool = False  # no file outside .git differs from what the setup left
@@ -69,7 +99,7 @@ class Scenario:
 
     @property
     def needs_template(self) -> bool:
-        return self.setup in (TEMPLATE_MAIN, TEMPLATE_BRANCH)
+        return self.setup in (TEMPLATE_MAIN, TEMPLATE_BRANCH, RISK_MAIN)
 
 
 # -- step helpers ---------------------------------------------------------------------------------
@@ -342,7 +372,7 @@ ISSUE_LINKED_RUN = new(
     made(ISSUE_FILE, "status open · linked to R-0001 · root cause actionable, 1 step"),
     absent=("tickets.example.org",),
 )
-SCENARIOS: tuple[Scenario, ...] = (
+INIT_AND_NEW_SCENARIOS: tuple[Scenario, ...] = (
     # The first scenario is also the setup of every scenario that needs a register: it is run once,
     # in the folder the others copy.
     Scenario(
@@ -573,6 +603,263 @@ SCENARIOS: tuple[Scenario, ...] = (
         canaries=(CANARY_TICKET,),
     ),
 )
+
+# -- brg edit -------------------------------------------------------------------------------------
+
+RISK_ID = "R-0001"
+EDIT_NEXT = NEXT
+NOT_A_DATE = "Type a date as YYYY-MM-DD, for example 2026-12-20."
+CONTROLS = "Current controls: what is in place today that keeps this risk where it is?"
+CONTROLS_ANSWER = "Password policy and a lockout after five tries."
+RATIONALE_QUESTION = "Rationale: the reason for this response, in a sentence"
+RATIONALE_ANSWER = "The exposure is small and a fix costs more than it saves."
+NEEDS_ACCEPTANCE = (
+    "accepted is not offered: an active acceptance record that names this risk is needed first."
+)
+APPROVAL_NOTE = (
+    "Note: brg does not enforce approvals. The pull request review is the approval for this move."
+)
+LAYOUT_QUESTION = (
+    "This file is not in brg's standard layout. brg will rewrite it in that layout, with the "
+    "same content. Go on?"
+)
+ACCEPTANCE_FILE = "acceptances/A-0001-accept-the-password-risk.yaml"
+ACCEPTANCE_TEXT = """\
+id: A-0001
+status: active
+risk: R-0001
+rationale: "The cost of a fix outweighs the exposure."
+decided_on: 2026-12-02
+expires_on: 2027-03-02
+created: 2026-12-02
+"""
+
+
+def edit(*steps: Step, exit_code: int = 0, absent: tuple[str, ...] = ()) -> Run:
+    return Run(("edit", RISK_ID), steps, exit_code, absent)
+
+
+def moving(status: str, *offered: str) -> tuple[str, ...]:
+    """The menu question and the lines it must show, in order."""
+    return (
+        f"{RISK_ID} is {status}. Move it to",
+        *(f"  {n}. {name}" for n, name in enumerate(offered, 1)),
+    )
+
+
+def move(status: str, answer: str, *offered: str) -> Step:
+    return Step((*moving(status, *offered), CHOICE_PROMPT), answer)
+
+
+def updated(change: str, next_step: str = EDIT_NEXT) -> Step:
+    return see(f"Updated {RISK_FILE}", f"  status {change}", next_step)
+
+
+TO_ASSESSING = edit(
+    move("identified", "1", "assessing", "closed", "superseded"),
+    choice("Category", "3", "  1. Governance and strategy", "  3. Identity and access"),
+    updated("identified to assessing · added category"),
+)
+TO_ACTIVE_ACCEPT = edit(
+    move("assessing", "1", "active", "closed", "superseded"),
+    text(CONTROLS, CONTROLS_ANSWER),
+    choice("Response", "1", "  1. Accept: live with it as it is", "  3. Mitigate"),
+    text(RATIONALE_QUESTION, RATIONALE_ANSWER),
+    updated(
+        "assessing to active · added current_control_baseline, response.kind, response.rationale"
+    ),
+)
+LABEL = "Action 1:"
+MITIGATE_STEPS = (
+    move("assessing", "1", "active", "closed", "superseded"),
+    text(CONTROLS, CONTROLS_ANSWER),
+    choice("Response", "3", "  3. Mitigate: reduce it with planned actions"),
+    text(RATIONALE_QUESTION, RATIONALE_ANSWER),
+    choice("Target likelihood once the treatment is done", "2"),
+    choice("Target impact once the treatment is done", "2"),
+    text(f"{LABEL} what will be done", "Roll out a password manager"),
+    choice(f"{LABEL} Owning role, from roles.yaml", "1", "  1. security", "  2. finance"),
+    text(f"{LABEL} milestone 1: what is done by then", "Pick the product"),
+    text(f"{LABEL} milestone 1: due date (YYYY-MM-DD)", "2027-3-31"),
+    refused(NOT_A_DATE, f"{LABEL} milestone 1: due date (YYYY-MM-DD): ", "2027-03-31"),
+    confirm("Add another milestone for this action?", "y"),
+    text(f"{LABEL} milestone 2: what is done by then", "Roll it out to everyone"),
+    text(f"{LABEL} milestone 2: due date (YYYY-MM-DD)", "2027-06-30"),
+    confirm("Add another milestone for this action?", "n"),
+    confirm("Add another treatment action?", "y"),
+    text("Action 2: what will be done", "Turn on a second factor for admins"),
+    choice("Action 2: Owning role, from roles.yaml", "2", "  2. finance"),
+    text("Action 2: milestone 1: what is done by then", "Switch it on"),
+    text("Action 2: milestone 1: due date (YYYY-MM-DD)", "2027-09-30"),
+    confirm("Add another milestone for this action?", "n"),
+    confirm("Add another treatment action?", "n"),
+)
+TO_ACTIVE_MITIGATE = edit(
+    *MITIGATE_STEPS,
+    updated(
+        "assessing to active · added current_control_baseline, response.kind, response.rationale, "
+        "assessment.target_residual.likelihood, assessment.target_residual.impact, "
+        "treatment.actions"
+    ),
+)
+PLAIN_TITLE = (f'title: "{RISK_TITLE}"', f"title: {RISK_TITLE}")
+TO_CLOSED = edit(
+    move("identified", "2", "assessing", "closed", "superseded"),
+    updated("identified to closed · added no fields"),
+)
+
+EDIT_SCENARIOS: tuple[Scenario, ...] = (
+    Scenario(
+        "edit: no bearing.yaml",
+        EMPTY,
+        (edit(see("brg edit: no bearing.yaml here; run brg init or pass --root"), exit_code=2),),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: on the default branch",
+        TEMPLATE_MAIN,
+        (
+            edit(
+                see(
+                    "brg edit: you are on the default branch; create a branch first, "
+                    "then run brg edit again"
+                ),
+                exit_code=2,
+                absent=("Move it to",),
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: a risk to assessing, then to active with an accept response",
+        RISK_MAIN,
+        (
+            TO_ASSESSING,
+            LINT_ONE,
+            Land(),
+            TO_ACTIVE_ACCEPT,
+            LINT_ONE,
+        ),
+        must_exist=(RISK_FILE,),
+    ),
+    Scenario(
+        "edit: a risk to active with a mitigate response, two actions",
+        RISK_MAIN,
+        (TO_ASSESSING, Land(), TO_ACTIVE_MITIGATE, LINT_ONE),
+        must_exist=(RISK_FILE,),
+    ),
+    Scenario(
+        "edit: a file in a layout brg does not write, answered no",
+        RISK_MAIN,
+        (
+            Rewrite(RISK_FILE, *PLAIN_TITLE),
+            edit(
+                confirm(LAYOUT_QUESTION, "n"),
+                see("Nothing was changed."),
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: a file in a layout brg does not write, answered yes",
+        RISK_MAIN,
+        (
+            Rewrite(RISK_FILE, *PLAIN_TITLE),
+            edit(
+                confirm(LAYOUT_QUESTION, "y"),
+                move("identified", "2", "assessing", "closed", "superseded"),
+                updated("identified to closed · added no fields"),
+            ),
+            LINT_ONE,
+        ),
+    ),
+    Scenario(
+        "edit: a file with a comment is refused",
+        RISK_MAIN,
+        (
+            Rewrite(RISK_FILE, "status: identified\n", "# a note\nstatus: identified\n"),
+            edit(
+                see(
+                    "brg edit: that file has a comment, and brg would drop it when it rewrote "
+                    "the file; nothing was written. Move the comment out of the file, then run "
+                    "brg edit again"
+                ),
+                exit_code=2,
+                absent=("Move it to",),
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: a closed record is refused",
+        RISK_MAIN,
+        (
+            TO_CLOSED,
+            Land(),
+            edit(
+                see("brg edit: that record is closed or superseded, and brg does not change it"),
+                exit_code=2,
+                absent=("Move it to",),
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: Ctrl-C in the middle of the treatment loop",
+        RISK_MAIN,
+        (
+            TO_ASSESSING,
+            Land(),
+            edit(
+                *MITIGATE_STEPS[:12],
+                cancel(f"{LABEL} milestone 2: what is done by then: "),
+                see("brg edit: cancelled; nothing was written"),
+                exit_code=130,
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: accepted is not offered without an acceptance",
+        RISK_MAIN,
+        (
+            TO_ASSESSING,
+            Land(),
+            TO_ACTIVE_ACCEPT,
+            Land(),
+            edit(
+                cancel(
+                    NEEDS_ACCEPTANCE,
+                    *moving("active", "monitored", "closed", "superseded"),
+                    CHOICE_PROMPT,
+                ),
+                see("brg edit: cancelled; nothing was written"),
+                exit_code=130,
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "edit: a risk to accepted, with its acceptance, shows the approval note",
+        RISK_MAIN,
+        (
+            TO_ASSESSING,
+            Land(),
+            TO_ACTIVE_ACCEPT,
+            Land(),
+            Create(ACCEPTANCE_FILE, ACCEPTANCE_TEXT),
+            edit(
+                move("active", "1", "accepted", "monitored", "closed", "superseded"),
+                updated("active to accepted · added no fields", APPROVAL_NOTE),
+                see(EDIT_NEXT),
+            ),
+            LINT_TWO,
+        ),
+        must_exist=(ACCEPTANCE_FILE,),
+    ),
+)
+
+SCENARIOS: tuple[Scenario, ...] = (*INIT_AND_NEW_SCENARIOS, *EDIT_SCENARIOS)
 
 # The name a scenario's checks and the transcript use for itself: unique, and safe in a file name.
 _SLUG = re.compile(r"[^a-z0-9]+")

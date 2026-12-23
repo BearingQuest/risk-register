@@ -325,3 +325,53 @@ def test_every_back_move_names_statuses_the_type_has() -> None:
         statuses = {status for tier in lifecycle.TIERS[record_type] for status in tier}
         for before, afters in moves.items():
             assert {before, *afters} <= statuses
+
+
+# -- `moves`: what `brg edit` offers, from the merge-base status ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("record_type", "base"),
+    [(record_type, base) for record_type, table in EXPECTED_MOVES.items() for base in table],
+)
+def test_moves_are_exactly_the_allowed_statuses_other_than_the_one_it_starts_from(
+    record_type: RecordType, base: str
+) -> None:
+    offered = lifecycle.moves(record_type, base, base)
+    assert set(offered) == EXPECTED_MOVES[record_type][base]
+    assert base not in offered
+
+
+def test_moves_come_in_lifecycle_order() -> None:
+    assert lifecycle.moves(RISK, "identified", "identified") == (
+        "assessing",
+        "closed",
+        "superseded",
+    )
+    assert lifecycle.moves(RISK, "active", "active") == (
+        "accepted",
+        "monitored",
+        "closed",
+        "superseded",
+    )
+    assert lifecycle.moves(RISK, "accepted", "accepted") == ("active", "closed", "superseded")
+
+
+def test_moves_are_judged_from_the_merge_base_and_leave_out_the_files_own_status() -> None:
+    # The file already moved identified to assessing on this branch: from the merge-base, active
+    # is two steps away, and assessing is where the file already is.
+    assert lifecycle.moves(RISK, "identified", "assessing") == ("closed", "superseded")
+    # Judged from the file's status it would have offered active.
+    assert "active" in lifecycle.moves(RISK, "assessing", "assessing")
+
+
+def test_nothing_is_offered_from_a_terminal_status() -> None:
+    for record_type, table in EXPECTED_MOVES.items():
+        for terminal in TERMINAL:
+            if terminal in table:
+                assert lifecycle.moves(record_type, terminal, terminal) == ()
+
+
+def test_moves_refuse_a_status_the_type_does_not_have() -> None:
+    with pytest.raises(ValueError, match="has no status"):
+        lifecycle.moves(ISSUE, "active", "open")

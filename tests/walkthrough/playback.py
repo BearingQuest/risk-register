@@ -29,10 +29,16 @@ from walkthrough.ptydriver import Child, Session, StepFailed, Transcript
 from walkthrough.scenarios import (
     BRANCH,
     EMPTY,
+    RISK_FILE,
+    RISK_MAIN,
+    RISK_RUN,
     SCENARIOS,
     SUBFOLDER,
     TEMPLATE_BRANCH,
+    Action,
     Command,
+    Land,
+    Rewrite,
     Run,
     Scenario,
     slug,
@@ -108,7 +114,9 @@ class Workspace:
         self.env = child_env(root / "home")
         (root / "home").mkdir(parents=True, exist_ok=True)
         self.template = root / "template"
+        self.risk_template = root / "template-risk"
         self.setup_outcome: Outcome | None = None
+        self.risk_outcome: Outcome | None = None
 
     # -- the register the others start from ---------------------------------------------------
 
@@ -124,12 +132,31 @@ class Workspace:
             self.setup_outcome = outcome
         return self.setup_outcome
 
+    def build_risk_setup(self) -> Outcome:
+        """The register with R-0001 (identified) on `main`, made by playing `brg new` in a copy of
+        the template. Played once, like the template; it needs the template to have passed."""
+        if self.risk_outcome is None:
+            if self.build_setup().status != PASS:
+                self.risk_outcome = Outcome("setup: R-0001 on main", NOT_RUN, "the template failed")
+                return self.risk_outcome
+            shutil.copytree(self.template, self.risk_template, symlinks=True)
+            git(self.risk_template, "checkout", "--quiet", "-b", "feat/first-risk")
+            setup = Scenario("setup: R-0001 on main", TEMPLATE_BRANCH, (RISK_RUN,), (RISK_FILE,))
+            outcome = self._play(setup, self.risk_template)
+            if outcome.status == PASS:
+                _land(self.risk_template, "feat/first-risk")
+                git(self.risk_template, "checkout", "--quiet", "main")
+            self.risk_outcome = outcome
+        return self.risk_outcome
+
     def run(self, scenario: Scenario) -> Outcome:
         """Play one scenario. A scenario that needs the register is not run if its setup failed."""
         if scenario is SETUP_SCENARIO:
             return self.build_setup()
         if scenario.needs_template and self.build_setup().status != PASS:
             return Outcome(scenario.name, NOT_RUN, "setup failed: the full brg init run")
+        if scenario.setup == RISK_MAIN and self.build_risk_setup().status != PASS:
+            return Outcome(scenario.name, NOT_RUN, "setup failed: brg new on the template")
         return self._play(scenario, self._folder(scenario))
 
     # -- one scenario ---------------------------------------------------------------------------
@@ -141,6 +168,9 @@ class Workspace:
         elif scenario.setup == SUBFOLDER:
             init_repo(folder)
             (folder / "sub").mkdir()
+        elif scenario.setup == RISK_MAIN:
+            shutil.copytree(self.risk_template, folder, symlinks=True)
+            git(folder, "checkout", "--quiet", "-b", BRANCH)
         else:
             shutil.copytree(self.template, folder, symlinks=True)
             if scenario.setup == TEMPLATE_BRANCH:
@@ -152,8 +182,12 @@ class Workspace:
         before = snapshot(folder)
         deadline = time.monotonic() + SCENARIO_DEADLINE
         try:
-            for run in scenario.runs:
-                self._play_run(run, folder, deadline)
+            for action in scenario.runs:
+                if isinstance(action, Run):
+                    # What `unchanged` compares with: the folder as the last run of brg found it,
+                    # after any hand edit between runs.
+                    before = snapshot(folder)
+                self._do(action, folder, deadline)
             self._check_files(scenario, folder, before)
             for command in scenario.after:
                 self._play_after(command, folder)
@@ -166,6 +200,27 @@ class Workspace:
             return Outcome(scenario.name, PASS)
         finally:
             self.save()
+
+    def _do(self, action: Action, folder: Path, deadline: float) -> None:
+        if isinstance(action, Run):
+            self._play_run(action, folder, deadline)
+        elif isinstance(action, Command):
+            self._play_after(action, folder)
+        elif isinstance(action, Land):
+            self.transcript.heading("--- land: commit, bring main up to it, new branch ---")
+            _land(folder, git(folder, "rev-parse", "--abbrev-ref", "HEAD"))
+        elif isinstance(action, Rewrite):
+            self.transcript.heading(f"--- by hand: change {action.path} ---")
+            target = folder / action.path
+            text = target.read_text(encoding="utf-8")
+            if action.old not in text:
+                raise StepFailed(f"{action.path} does not hold the text this scenario changes")
+            target.write_text(text.replace(action.old, action.new, 1), encoding="utf-8")
+        else:
+            self.transcript.heading(f"--- by hand: add {action.path} ---")
+            target = folder / action.path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(action.text, encoding="utf-8")
 
     def _play_run(self, run: Run, folder: Path, deadline: float) -> None:
         shown = " ".join(("brg", *run.argv))
@@ -247,6 +302,21 @@ class Workspace:
         if self.transcript_path is not None:
             self.transcript_path.parent.mkdir(parents=True, exist_ok=True)
             self.transcript_path.write_text(self.transcript.text(), encoding="utf-8")
+
+
+def _land(folder: Path, previous: str) -> None:
+    """Commit the working tree on branch `previous`, bring `main` up to it and branch again."""
+    git(folder, "add", "--all")
+    git(folder, "commit", "--quiet", "--allow-empty", "-m", "land")
+    git(folder, "checkout", "--quiet", "main")
+    git(folder, "merge", "--quiet", "--ff-only", previous)
+    git(
+        folder,
+        "checkout",
+        "--quiet",
+        "-b",
+        f"feat/step-{git(folder, 'rev-list', '--count', 'HEAD')}",
+    )
 
 
 def selected(only: list[str] | None) -> tuple[Scenario, ...]:

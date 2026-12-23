@@ -92,6 +92,36 @@ def load_mapping(data: bytes) -> Mapping:
         raise RecordFileError("BRG-E001", "the file is not valid YAML", line) from None
 
 
+def has_comment(data: bytes) -> bool:
+    """Whether a register file holds a YAML comment, which brg's canonical writer would drop.
+
+    PyYAML's parser throws comments away before any event exists, so this scans tokens beside the
+    loader. A comment is a `#` in the text between two tokens: a quoted scalar, a plain scalar
+    (`a#b`) and a block scalar's body are inside their own token and never count. The one comment
+    inside a token's span is a block scalar's header (`key: | # note`), so each block scalar's
+    first line is read too. Call it on a file `load_mapping` accepted; it raises `RecordFileError`
+    (BRG-E001) for the bytes `load_mapping` refuses and for text the scanner refuses.
+    """
+    text = _decode(data)
+    try:
+        covered = 0
+        for token in yaml.scan(text, Loader=yaml.SafeLoader):
+            start = cast("yaml.Mark", token.start_mark).index
+            end = cast("yaml.Mark", token.end_mark).index
+            if start > covered and "#" in text[covered:start]:
+                return True
+            if isinstance(token, yaml.ScalarToken) and token.style in ("|", ">"):
+                header = text[start:end].split("\n", 1)[0]
+                if "#" in header:
+                    return True
+            covered = max(covered, end)
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        line = mark.line + 1 if mark is not None else None
+        raise RecordFileError("BRG-E001", "the file is not valid YAML", line) from None
+    return False
+
+
 def _decode(data: bytes) -> str:
     if len(data) > MAX_BYTES:
         # BRG-E004 like `registerfs`'s refusal: one code for the size limit, whichever path hits it.

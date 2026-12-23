@@ -131,6 +131,12 @@ def refuse_event_date(text: str, today: date) -> str | None:
     return AFTER_TODAY if given > today else None
 
 
+def refuse_due_date(text: str) -> str | None:
+    """A milestone's due date: `YYYY-MM-DD` and a real day. A date in the past or the future is
+    fine: a milestone can be overdue, or far off."""
+    return NOT_A_DATE if parse_date(text) is None else None
+
+
 def refuse_fix_by(text: str, today: date) -> str | None:
     """A fix-by date: a real date, and today or later."""
     given = parse_date(text)
