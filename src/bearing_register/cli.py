@@ -15,6 +15,7 @@ from bearing_register.commands import explain as explain_command
 from bearing_register.commands import init as init_command
 from bearing_register.commands import lint as lint_command
 from bearing_register.commands import new as new_command
+from bearing_register.commands import renumber as renumber_command
 from bearing_register.config import load_settings
 from bearing_register.errors import BearingRegisterError, PromptCancelledError
 from bearing_register.logging_setup import configure_logging, new_request_id
@@ -135,6 +136,25 @@ def edit(
 ) -> None:
     """Add the fields a record's next status needs. Refuses on the default branch."""
     _run("edit", lambda: edit_command.run(root, record_id, default_branch))
+
+
+@app.command()
+def renumber(
+    record_id: Annotated[str, typer.Argument(help="The record's ID, for example R-0042.")],
+    root: Annotated[
+        Path | None,
+        typer.Option(help="The register folder. Default: the current folder (never searched for)."),
+    ] = None,
+    default_branch: Annotated[
+        str | None,
+        typer.Option(
+            help="The default branch's name, which brg never writes to. Default: the remote's "
+            "HEAD, then the default_branch in bearing.yaml."
+        ),
+    ] = None,
+) -> None:
+    """Give a record on this branch the next free ID and update every reference to it."""
+    _run("renumber", lambda: renumber_command.run(root, record_id, default_branch))
 
 
 @app.command()

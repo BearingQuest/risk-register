@@ -47,7 +47,12 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     to R24: at most five steps, "Step N of up to 5", the first and later questions with the last answer
     shortened in double quotes (`shorten`: 60 characters, never inside a displayed character), what
     ends the chain and as which status (a yes: `actionable`; the fifth answer: `step_limit`; `?`
-    alone: `follow_up`); the status words are the schema's and a test checks them; no I/O)
+    alone: `follow_up`); the status words are the schema's and a test checks them; no I/O) and
+    `renumber.py` (what `brg renumber` decides: `candidates`, which working-tree files holding one ID
+    may change, given the path the merge-base holds it at (a lone file with an ID the merge-base holds
+    is the merged record, renamed or not, and is refused; of two or more, the one at that path never
+    changes, and none at that path is refused as unclear); `new_filename`, the same
+    slug under the new ID; `mentions`, a whole-ID match in free text; no I/O)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
@@ -55,6 +60,12 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     one is there, and never raises on a symlink);
     the writers (`create_record`, `replace_record`, `create_config`) take only an `Emitted`, and
     `create_scaffold_file` only a `Rendered`; each refuses anything else before a file is opened.
+    `renumber_record(old, new_filename, rewrites)` is what `brg renumber` calls (`Rewrite`: type, file
+    name, the bytes it must still hold, and an `Emitted`): everything checked in memory, every file read
+    again (a changed one refuses the call), then the new file made (O_EXCL), each referring file replaced
+    and the old file removed last; any failure or Ctrl-C puts replaced files back, makes the old file
+    again and removes the new one, newest first; a kill can leave the old and the new file, which lint
+    reports as E105.
     `create_new_register` is what `brg init` calls: everything checked in memory, `require_free_targets`
     again, then each target created in a fixed order with no overwrite (O_EXCL, no symlink followed;
     `.github` and `.github/workflows` are reused if they are real folders), and what the run made is
@@ -76,7 +87,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `risk.py` (with `ComputedBlock`), `issue.py`, `finding.py`, `control.py` and `acceptance.py`
     (field names fixed), `config.py` (the models for `bearing.yaml`, `roles.yaml` and
     `appetite.yaml`; field names fixed; adopter categories; `binary_allow`) and `fieldref.py` (builds
-    `docs/fields.md`, records and config files, from the models)
+    `docs/fields.md`, records and config files, from the models) and `refs.py` (where a record refers to
+    another: `ref_locations` finds every `RecordId` value other than the record's own `id`, so E111 and
+    `brg renumber` share one definition and a Ref field added later is found; `walk`, `field_path`,
+    `set_at`)
   - `register.py` - `parse_file(model, data, context)`, the one path from a file's bytes to its model
     (the register and the emitter's round-trip tests both use it), and `load_register(root)`: reads the config files first (`bearing.yaml`'s adopter
     categories reach `CategoryId` through the validation context), then every record through
@@ -155,12 +169,12 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     always passes them; `exit_status`: 1 only when an error exists); `registry.py`'s `GitExample` is an
     example that carries a git history for the rules that compare with the default branch (`brg explain`
     prints it as a short "History:" list before the files)
-  - `commands/` - `lint.py`, `explain.py`, `evidence.py`, `init.py`, `new.py`, `edit.py`, `guard.py`
-    and `questions.py`: what `brg lint`, `brg explain`, `brg evidence hash`, `brg init`, `brg new`
-    and `brg edit` do (`guard.py`: `require_bearing`, the refusal of a folder with no `bearing.yaml`
+  - `commands/` - `lint.py`, `explain.py`, `evidence.py`, `init.py`, `new.py`, `edit.py`, `renumber.py`, `guard.py`
+    and `questions.py`: what `brg lint`, `brg explain`, `brg evidence hash`, `brg init`, `brg new`,
+    `brg edit` and `brg renumber` do (`guard.py`: `require_bearing`, the refusal of a folder with no `bearing.yaml`
     that `lint`, `new` and `edit` share, `check_default_branch`, `require_config` (the three config
     files must load) and `require_working_branch` (R29: a repository, a named branch, not the
-    default); `questions.py`: `ask_role`, `ask_level`, `build_model` and `warnings_for`, which `new`
+    default) and `ids_in_use` (the IDs a new one must not take, which `new` and `renumber` mint from); `questions.py`: `ask_role`, `ask_level`, `build_model` and `warnings_for`, which `new`
     and `edit` both ask and report through; `edit.py`: see below; `new.py`: refuse a missing or bad config file and any place but a
     branch that is not the default branch (R29), ask the menu and then the five answers of a risk,
     the four of an issue or the five of a finding (with the optional fix-by date and ticket link, the
@@ -190,7 +204,19 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     prompt error: Ctrl-C, end of input and a third unusable answer leave the command and nothing is
     saved, while `?` ends the chain and keeps the causes so far; the yes/no question has no default
     and is not asked after the fifth answer
-  - `cli.py` - the Typer app (`init`, `new`, `edit`, `lint`, `explain`, `evidence hash`); the only place typed errors become
+  - `commands/renumber.py` - `brg renumber <ID>` (R10): the refusals of edit before any question (and a
+  default branch brg could not read, a record file that does not load, an error-level finding in the
+  record's own file except E105 and E106, a comment in any file it would rewrite, naming the files);
+  the files holding the ID come from the loaded names, never from the typed text; a record the
+  merge-base holds is merged and refused, renamed since or not (merged IDs never change), and with two
+  or more files holding the ID the one at the merge-base path is left alone and, if none is there,
+  brg refuses; two new files are listed for a
+  numbered choice, and then no reference is rewritten (it could mean either) but each is listed;
+  otherwise every reference `schema.refs.ref_locations` finds is rewritten; one y/n (default no) lists
+  every file that will be reformatted; every body is built first (`emit`, `computed` never written),
+  then one `renumber_record` call; free-text mentions are listed by file and field, never changed. The
+  prompter is made only when a question is asked
+- `cli.py` - the Typer app (`init`, `new`, `edit`, `renumber`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged
@@ -201,7 +227,7 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   hash-pinned in `docs/design.md`, not packaged
 - `tests/` - pytest checks
   - `test_docs_pack.py` - keeps the PRD IDs and the design pack intact
-  - `test_architecture.py` - keeps `core/` pure and file I/O inside `registerfs.py` (and the
+  - `test_architecture.py` - keeps `core/` pure and file I/O (`open`, `unlink`, `mkdir`, `rename`, `rmdir` and the rest of a fixed list of call names) inside `registerfs.py` (and the
     packaged-data read in `data/__init__.py`, and the one `open` in `sha256_hex`); keeps network
     imports out of `src/` (`NETWORK_EXCEPTIONS`, empty) and process starts out of `src/` except
     `git.py` (by import, by `importlib.import_module` or `__import__` with a string, by `os` or
@@ -312,6 +338,15 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     canaries in no output or log; `brg init`, `brg new`, then edit through each gate with
     `brg lint --require-baseline` clean at each step (each step is committed on `main`, because E202
     compares with the merge-base); and the comment detector's table (what is and is not a comment)
+  - `test_renumber_core.py`, `test_refs.py`, `test_renumber.py`, `test_renumber_refs.py`,
+    `test_renumber_e2e.py`, `test_registerfs_renumber.py`, `_renumber_setup.py` - `brg renumber`: the
+    "which file" table and the mention match; the 13 Ref fields (the schema's `ref` marker against the
+    value walk over the `full` fixture and a hand-written table); the E106 case with a linked issue, the
+    next ID, a merged ID, two new files, each refusal before a question, the layout question, free-text
+    mentions, a file that changed while brg asked, canaries in no output or log; every reference field of
+    each record type rewritten (lint clean after); `brg init`, two branches taking R-0001, one merged,
+    `brg renumber`, `brg lint --require-baseline` clean; and `renumber_record` (everything refused before
+    a file is made, a failure and Ctrl-C injected at each I/O call leaving the tree as it was)
   - `test_triage.py`, `test_new.py` - the menu and the gap check (every opening, whole words, no
     match inside a word), the choice lines (exact text, no float, trailing zeros), and `brg new` end
     to end: each refusal before a question (no `bearing.yaml`, a missing or bad config file, not a
@@ -335,8 +370,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     starts the program under test in a pseudo-terminal (`pty.fork`, or pipes for its own checks)
   - `walkthrough/` - the terminal walkthrough, a package (one of the two folders under `tests/` with an
     `__init__.py`, the other is `mutation/`; test files there import as `walkthrough.<name>`). `scenarios.py` holds every
-    `brg init`, `brg new` and `brg edit` scenario as data (between runs a scenario can `Land` the
-    working tree on `main` and branch again, `Rewrite` a file by hand or `Create` one: edit judges a
+    `brg init`, `brg new`, `brg edit` and `brg renumber` scenario as data (between runs a scenario can `Land` the
+    working tree on `main` and branch again, `Mainline` a file onto `main` from "another branch" while this one keeps its own, `Rewrite` a file by hand or `Create` one: edit judges a
     move against the merge-base) (steps: the text to wait for, then the answer, Enter
     or Ctrl-C; the exit code; the files that must and must not exist; the commands to run after, for
     example `brg lint --require-baseline` and its last line; a canary for each "never echoed"
@@ -366,7 +401,7 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     passes in a clean copy), a mutant that stops pytest collecting is an ERROR; `git status
     --porcelain` must be the same before and after; the copies are removed at the end; one line per
     mutant, a total and the times; exit 0 only if none survived or errored. `mutants/prNN.py` holds
-    one PR's list (`pr16.py` is PR 16's 27). `fixture/` is a tiny package (its test files are named
+    one PR's list (`pr16.py` is PR 16's 27, `pr17.py` is PR 17's). `fixture/` is a tiny package (its test files are named
     `checks_*.py` so the main run does not collect them) and `test_harness.py` is the self-test: a
     caught mutant, a survivor, a text not found (refused), a hang (timeout is caught), no tests
     selected (survived), and the rules around them. It runs in `make check`; `make mutate` does not
@@ -470,7 +505,7 @@ the version CI pins:
   deploy or `infra/`, say in the plan that a baseline re-audit is due and name the controls
   that start to apply. The owner decides when to run it.
 - Handle typed errors at the CLI boundary; users see a plain message, not a stack trace.
-- `brg new` (and `brg edit` and `brg renumber` when they land) never write on the default branch or
+- `brg new`, `brg edit` and `brg renumber` never write on the default branch or
   on a detached HEAD, and refuse before the first question without naming the branch (R29). `brg
   lint` and `brg new` refuse a folder with no `bearing.yaml`.
 - Pin every dependency exactly, to the newest release at least 7 days old, and add

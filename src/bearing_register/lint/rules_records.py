@@ -7,9 +7,7 @@ file, the line of the field and the field path, never a value (see report.py).
 
 from collections.abc import Iterable, Iterator
 
-from pydantic import BaseModel
-
-from bearing_register.core.ids import RecordId, parse_id
+from bearing_register.core.ids import parse_id
 from bearing_register.core.slug import parse_record_filename
 from bearing_register.lint.examples import (
     RISK,
@@ -22,32 +20,8 @@ from bearing_register.lint.examples import (
 from bearing_register.lint.registry import rule
 from bearing_register.lint.report import Finding
 from bearing_register.register import LoadedRecord, RegisterLoad, locate
-
-type Loc = tuple[str | int, ...]
-
-
-def _walk(value: object, loc: Loc = ()) -> Iterator[tuple[Loc, object]]:
-    """Every field value of a record with its location: nested models and lists are entered."""
-    if isinstance(value, BaseModel):
-        for name in type(value).model_fields:
-            yield from _walk(getattr(value, name), (*loc, name))
-    elif isinstance(value, tuple):
-        for position, item in enumerate(value):
-            yield from _walk(item, (*loc, position))
-    else:
-        yield loc, value
-
-
-def field_path(loc: Loc) -> str:
-    """A location as `docs/fields.md` writes it: dots between names, `[]` for a list position."""
-    path = ""
-    for part in loc:
-        if isinstance(part, int):
-            path += "[]"
-        else:
-            path += f".{part}" if path else part
-    return path
-
+from bearing_register.schema.refs import Loc, field_path, ref_locations
+from bearing_register.schema.refs import walk as _walk
 
 # Every field of the five record types that holds text a person writes, as `docs/fields.md` writes
 # the path. tests/test_lint_text.py checks this against the schema, so a new text field can't be
@@ -132,8 +106,8 @@ def file_name_matches_id(register: RegisterLoad) -> Iterable[Finding]:
 def references_exist(register: RegisterLoad) -> Iterable[Finding]:
     known = register.file_ids | {loaded.record.id for loaded in register.records}
     for loaded in register.records:
-        for loc, value in _walk(loaded.record):
-            if isinstance(value, RecordId) and loc != ("id",) and value not in known:
+        for loc, value in ref_locations(loaded.record):
+            if value not in known:
                 yield _finding("BRG-E111", loaded, loc)
 
 

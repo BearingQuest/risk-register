@@ -38,6 +38,7 @@ from walkthrough.scenarios import (
     Action,
     Command,
     Land,
+    Mainline,
     Rewrite,
     Run,
     Scenario,
@@ -209,6 +210,9 @@ class Workspace:
         elif isinstance(action, Land):
             self.transcript.heading("--- land: commit, bring main up to it, new branch ---")
             _land(folder, git(folder, "rev-parse", "--abbrev-ref", "HEAD"))
+        elif isinstance(action, Mainline):
+            self.transcript.heading(f"--- main takes {action.path} from another branch ---")
+            _mainline(folder, action)
         elif isinstance(action, Rewrite):
             self.transcript.heading(f"--- by hand: change {action.path} ---")
             target = folder / action.path
@@ -317,6 +321,20 @@ def _land(folder: Path, previous: str) -> None:
         "-b",
         f"feat/step-{git(folder, 'rev-list', '--count', 'HEAD')}",
     )
+
+
+def _mainline(folder: Path, action: Mainline) -> None:
+    """Commit the working tree on this branch, commit the file on `main`, and come back here."""
+    here = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
+    git(folder, "add", "--all")
+    git(folder, "commit", "--quiet", "--allow-empty", "-m", "branch work")
+    git(folder, "checkout", "--quiet", "main")
+    target = folder / action.path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(action.text, encoding="utf-8")
+    git(folder, "add", "--all")
+    git(folder, "commit", "--quiet", "-m", "another branch's record")
+    git(folder, "checkout", "--quiet", here)
 
 
 def selected(only: list[str] | None) -> tuple[Scenario, ...]:

@@ -28,6 +28,7 @@ import typer
 from bearing_register.commands.guard import (
     NOT_COMPARED,
     check_default_branch,
+    ids_in_use,
     require_bearing,
     require_config,
     require_working_branch,
@@ -135,8 +136,7 @@ def run(
             typer.echo(triage.NO_ENTRY_NEEDED)
             return 0
         kind = sure
-    used = frozenset(str(found) for found in (*loaded.file_ids, *baseline.tip, *baseline.base))
-    setup = _Setup(roles, appetite, _risk_choices(loaded), used, today)
+    setup = _Setup(roles, appetite, _risk_choices(loaded), ids_in_use(loaded, baseline), today)
     made = _ask_record(ask, kind, setup)
     if isinstance(made, _Switch):
         made = _ask_finding(ask, setup, made.title)

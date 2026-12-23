@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from bearing_register.registerfs import RegisterFs
+from bearing_register.registerfs import RegisterFs, Rewrite
 from bearing_register.scaffold import Rendered
 from bearing_register.yamlio.emitter import Emitted
 
@@ -65,8 +65,8 @@ def test_core_does_no_io_and_imports_no_infrastructure() -> None:
 
 
 # All register file I/O goes through registerfs.py (AGENTS.md). The check is by call name,
-# so `.open(` also catches os.open, Path.open and io.open. `replace` and `rename` aren't
-# listed because str.replace would be a false positive.
+# so `.open(` also catches os.open, Path.open and io.open. `replace` and `remove` aren't
+# listed because str.replace and list.remove would be false positives.
 SRC = Path(__file__).resolve().parents[1] / "src/bearing_register"
 REGISTERFS = SRC / "registerfs.py"
 # The one other module that reads a file: packaged data, through importlib.resources, with a
@@ -86,6 +86,8 @@ FORBIDDEN_IO_CALLS = frozenset(
         "iterdir",
         "unlink",
         "mkdir",
+        "rename",
+        "rmdir",
     }
 )
 
@@ -640,6 +642,14 @@ def test_the_new_register_writer_takes_emitted_and_rendered_lists_and_no_data_pa
     assert hints["configs"] == Sequence[tuple[str, Emitted]]
     assert hints["texts"] == Sequence[tuple[str, Rendered]]
     assert "data" not in inspect.signature(RegisterFs.create_new_register).parameters
+
+
+def test_the_renumber_writer_takes_rewrites_that_hold_an_emitted_and_no_data_parameter() -> None:
+    hints = typing.get_type_hints(RegisterFs.renumber_record)
+    assert hints["old"] is Rewrite
+    assert hints["rewrites"] == Sequence[Rewrite]
+    assert typing.get_type_hints(Rewrite)["data"] is Emitted
+    assert "data" not in inspect.signature(RegisterFs.renumber_record).parameters
 
 
 def test_the_signature_check_fails_for_a_writer_typed_bytes() -> None:
