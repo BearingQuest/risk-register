@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from _canary import TOKEN, never_shown
 from _git import environment, git, init_repo, with_default_branch
+from _init_answers import EDGES, role_answers, script
 from _proc import run as run_process
 from typer.testing import CliRunner
 
@@ -38,7 +39,6 @@ from bearing_register.yamlio.loader import load_mapping
 
 runner = CliRunner()
 CANARY = f"Bad-{TOKEN}-Do-Not-Echo"  # capitals: not a role name, so it is refused as one
-EDGES = ["100000", "1000000", "5000000"]
 FOLDERS = ["acceptances", "controls", "findings", "issues", "risks"]
 
 
@@ -53,46 +53,6 @@ def ci_like_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
 def root(tmp_path: Path) -> Path:
     """A fresh repository: the top of a working tree, no commits, no remote."""
     return init_repo(tmp_path / "reg")
-
-
-def role_answers(picks: list[str]) -> list[str]:
-    """The answers that choose `picks` (a sample slug, or `own:<name>`) one at a time and say done,
-    worked out the way the command offers them: the sample roles not yet chosen, then "Add your
-    own", then "Done"."""
-    answers: list[str] = []
-    chosen: list[str] = []
-    for pick in picks:
-        offered = [slug for slug, _ in SAMPLE_ROLES if slug not in chosen]
-        if pick.startswith("own:"):
-            answers += [str(len(offered) + 1), pick.removeprefix("own:")]
-            chosen.append(pick.removeprefix("own:"))
-        else:
-            answers.append(str(offered.index(pick) + 1))
-            chosen.append(pick)
-    if len(chosen) < MAX_ROLES:
-        offered = [slug for slug, _ in SAMPLE_ROLES if slug not in chosen]
-        answers.append(str(len(offered) + 2))
-    return answers
-
-
-def script(
-    picks: list[str] | None = None,
-    members: list[str] | None = None,
-    governance: str | None = None,
-    edges: list[str] | None = None,
-    branch: str | None = "main",
-) -> list[str]:
-    """Every answer of one `brg init`: empty register, roles, members, governance (only asked with
-    two roles or more), the three edges and, when given, the default branch."""
-    roles = picks or ["security"]
-    answers = ["1", *role_answers(roles)]
-    answers += members or [f"user-{index}" for index, _ in enumerate(roles)]
-    if len(roles) > 1:
-        answers.append(governance or "1")
-    answers += edges or EDGES
-    if branch is not None:
-        answers.append(branch)
-    return answers
 
 
 def patch_terminal(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> ScriptedPrompter:

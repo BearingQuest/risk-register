@@ -55,6 +55,8 @@ $ make help    # list the targets
 $ make check   # ruff lint, ruff format check, mypy (strict), pytest with an 85% coverage floor
 $ make audit   # pip-audit every package locked in uv.lock, as CI does
 $ make hooks   # use .githooks/pre-push, which runs gitleaks on the commits being pushed
+$ make walkthrough   # play brg init and brg new in a real terminal; PASS or FAIL per scenario
+$ make mutate MUTANTS=tests/mutation/mutants/pr16.py   # run each mutant against its tests; CAUGHT or SURVIVED
 ```
 
 CI (`.github/workflows/ci.yml`) runs five jobs on every pull request and every

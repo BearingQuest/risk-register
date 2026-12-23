@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from _golden import write_register
+from _golden import write_linted_register, write_register
 from _records import CANARY
 from typer.testing import CliRunner
 
@@ -41,9 +41,43 @@ def log_events(stderr: str) -> list[dict[str, object]]:
 
 
 def test_a_clean_empty_register_exits_0_with_zero_totals(tmp_path: Path) -> None:
+    write_linted_register(tmp_path, {})
     result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
     assert result.exit_code == 0
     assert result.stdout.strip() == "0 errors, 0 warnings in 0 records checked"
+
+
+def test_a_folder_with_no_bearing_yaml_is_refused_and_nothing_else_is_printed(
+    tmp_path: Path,
+) -> None:
+    write_register(tmp_path, {RISK_PATH: RISK})
+    result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "brg lint: no bearing.yaml here; run brg init or pass --root" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "errors" not in result.stderr
+    assert log_events(result.stderr)[-1]["error_type"] == "InputError"
+
+
+def test_an_empty_folder_is_refused_too(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+
+
+def test_a_bearing_yaml_that_is_there_but_wrong_is_linted_not_refused(tmp_path: Path) -> None:
+    write_register(tmp_path, {"bearing.yaml": "mode: nonsense\n"})
+    result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "error BRG-E005 bearing.yaml" in result.stdout
+
+
+def test_a_symlinked_bearing_yaml_is_linted_not_refused(tmp_path: Path) -> None:
+    (tmp_path / "bearing.yaml").symlink_to(tmp_path / "nowhere.yaml")
+    result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "BRG-E004 bearing.yaml" in result.stdout
 
 
 def test_a_clean_register_with_a_record_counts_it(tmp_path: Path) -> None:
@@ -54,7 +88,7 @@ def test_a_clean_register_with_a_record_counts_it(tmp_path: Path) -> None:
 
 
 def test_an_error_exits_1_and_prints_the_message_the_fix_and_the_totals(tmp_path: Path) -> None:
-    write_register(tmp_path, {RISK_PATH: risk_with("colour: red\n")})
+    write_linted_register(tmp_path, {RISK_PATH: risk_with("colour: red\n")})
     result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
     assert result.exit_code == 1
     lines = result.stdout.splitlines()
@@ -90,7 +124,7 @@ def test_an_unopenable_root_is_a_plain_message_and_the_usage_error_exit(tmp_path
 def test_without_root_it_lints_the_current_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_register(tmp_path, {RISK_PATH: risk_with("colour: red\n")})
+    write_linted_register(tmp_path, {RISK_PATH: risk_with("colour: red\n")})
     monkeypatch.chdir(tmp_path)
     assert runner.invoke(app, ["lint"]).exit_code == 1
 
@@ -103,6 +137,7 @@ def test_it_never_walks_up_to_find_a_register(
     )
     inner = tmp_path / "inner"
     inner.mkdir()
+    (inner / "bearing.yaml").write_text("mode: live\n")
     monkeypatch.chdir(inner)
     result = runner.invoke(app, ["lint"])
     assert result.exit_code == 0
@@ -110,7 +145,7 @@ def test_it_never_walks_up_to_find_a_register(
 
 
 def test_the_log_carries_only_counts_beside_the_command_and_exit_code(tmp_path: Path) -> None:
-    write_register(tmp_path, {RISK_PATH: risk_with("colour: red\n")})
+    write_linted_register(tmp_path, {RISK_PATH: risk_with("colour: red\n")})
     result = runner.invoke(app, ["lint", "--root", str(tmp_path)])
     (event,) = [e for e in log_events(result.stderr) if e["event"] == "lint_finished"]
     assert event["command"] == "lint"
@@ -246,6 +281,7 @@ def test_a_symlinked_record_folder_is_a_finding_and_exit_1_not_a_usage_error(
     write_register(real, {"R-0001-x.yaml": RISK})
     root = tmp_path / "register"
     root.mkdir()
+    (root / "bearing.yaml").write_text("mode: live\n")
     (root / "risks").symlink_to(real)
     result = runner.invoke(app, ["lint", "--root", str(root)])
     assert result.exit_code == 1
@@ -275,10 +311,12 @@ def test_explain_shows_a_variants_own_fix_only_when_it_has_one() -> None:
 
 
 def test_a_missing_field_and_a_wrong_value_get_their_own_sentences(tmp_path: Path) -> None:
-    write_register(tmp_path, {RISK_PATH: risk_with(drop="owner: security\n")})
+    write_linted_register(tmp_path, {RISK_PATH: risk_with(drop="owner: security\n")})
     missing = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
     assert f"error BRG-E100 {RISK_PATH}:1: A required field is missing, at `owner`." in missing
-    write_register(tmp_path, {RISK_PATH: RISK.replace("likelihood: moderate", "likelihood: huge")})
+    write_linted_register(
+        tmp_path, {RISK_PATH: RISK.replace("likelihood: moderate", "likelihood: huge")}
+    )
     wrong = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
     assert "A value at `likelihood` doesn't fit what the field allows." in wrong
     assert "huge" not in wrong
@@ -288,7 +326,7 @@ def test_explain_shows_a_rules_detail_and_a_lint_message_never_does(tmp_path: Pa
     out = runner.invoke(app, ["explain", "e111"]).stdout
     assert f"Detail: {RULES['BRG-E111'].detail}" in out
     assert "Detail:" not in runner.invoke(app, ["explain", "e104"]).stdout
-    write_register(tmp_path, {RISK_PATH: risk_with("related:\n  - R-0099\n")})
+    write_linted_register(tmp_path, {RISK_PATH: risk_with("related:\n  - R-0099\n")})
     linted = runner.invoke(app, ["lint", "--root", str(tmp_path)]).stdout
     assert "BRG-E111" in linted
     assert RULES["BRG-E111"].detail not in linted

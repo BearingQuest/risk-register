@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 from pydantic_core import PydanticCustomError
 
+from bearing_register.commands.guard import require_bearing
 from bearing_register.errors import InputError
 from bearing_register.lint.baseline import BaselineOptions
 from bearing_register.lint.report import render
@@ -24,12 +25,14 @@ def run(
     value; `require_baseline` makes an unreadable default branch an error, not a warning.
 
     Raises `RegisterFsError` when the register folder can't be opened and `InputError` for a
-    branch name git would not accept.
+    branch name git would not accept, or when the folder has no `bearing.yaml`.
     """
     if default_branch is not None:
         _check_branch(default_branch)
+    folder = root if root is not None else Path.cwd()
+    require_bearing(folder)
     options = BaselineOptions(default_branch, require_baseline)
-    result = lint(root if root is not None else Path.cwd(), options)
+    result = lint(folder, options)
     typer.echo(render(result))
     status = exit_status(result)
     log.debug(

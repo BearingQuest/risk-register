@@ -24,7 +24,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     and `CONDITIONS` rows, and `missing`; `closed` and `superseded` inherit no earlier gate; field
     paths as in `docs/fields.md`; it reads no schema, a test checks the names; and the status moves,
     `allowed` with `BACK`: one tier forward, to `closed` or `superseded` from anywhere, a risk back
-    to `active`, nothing out of `closed` or `superseded`) and `links.py` (what
+    to `active`, nothing out of `closed` or `superseded`; and `moves`, the statuses `brg edit` offers: the `allowed` ones
+    from the merge-base status, without that status and the file's own) and `links.py` (what
     is wrong with a link: one parse, then the checks in a fixed order, ending in the shortener,
     punycode and mixed-script flags; standard library only, the shortener list is passed in;
     fetches nothing) and `text_safety.py` (the E410 character set, by Unicode category plus named
@@ -37,11 +38,21 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     (the allow-list's path patterns, matched name by name, bounded work) and `binary.py` (a NUL byte
     in the first 8,000 bytes) and `roles.py` (what `brg init` offers and writes: the nine roles it
     lists, the starting approvers, name lists, and the CODEOWNERS text from owners it is given; no
-    I/O, no schema)
+    I/O, no schema) and `triage.py` (what `brg new` asks and how it words a choice: the menu, the
+    gap check on the first words of a title, whole words and case-insensitive, the likelihood and
+    impact choice lines, the date checks (ASCII `YYYY-MM-DD`; an event date not after today, a fix-by
+    date not before it), the six finding sources and the scanner ID check, the ranking of the closest
+    risks by `titles.similarity` and their choice line, the Not sure questions and the root-cause
+    summary; each check returns a fixed refusal sentence, never the answer; `Decimal` only, no I/O) and `rootcause.py` (the root-cause chain's rules, R21
+    to R24: at most five steps, "Step N of up to 5", the first and later questions with the last answer
+    shortened in double quotes (`shorten`: 60 characters, never inside a displayed character), what
+    ends the chain and as which status (a yes: `actionable`; the fifth answer: `step_limit`; `?`
+    alone: `follow_up`); the status words are the schema's and a test checks them; no I/O)
   - `registerfs.py` - the only module that reads or writes register files: directory file
     descriptors, no symlinks followed, size cap on the raw bytes, atomic replace; POSIX only;
     other modules open a register with `open_register(root)`, not `RegisterFs.open`; the three
-    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path;
+    config files at the root (`CONFIG_FILES`) are read with `read_config(name)`, never from a path (`has_config(name)` only says whether
+    one is there, and never raises on a symlink);
     the writers (`create_record`, `replace_record`, `create_config`) take only an `Emitted`, and
     `create_scaffold_file` only a `Rendered`; each refuses anything else before a file is opened.
     `create_new_register` is what `brg init` calls: everything checked in memory, `require_free_targets`
@@ -56,7 +67,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     system or global config); a failed call returns `None`; it never writes. `cat-file` runs only as
     `--batch-check` and `--batch`, on object IDs from `ls-tree`, through `read_blobs`: sizes first,
     nothing over the limit read whole, a head read and the rest thrown away in chunks;
-    `is_worktree_top` (`rev-parse --show-toplevel`) is what `brg init` asks
+    `is_worktree_top` (`rev-parse --show-toplevel`) is what `brg init` asks, and `current_branch`
+    (`symbolic-ref --quiet HEAD`: the name, or `None` when detached) is what `brg new` asks (R29)
   - `schema/` - pydantic models, outside `core/`: `common.py` (strict text-parsed field types, the
     `RecordModel` base, `PlainStr`, `plain_tree`, `DecimalText`, `LinkText` (a shape check only: `core/links.py` and the link
     rules judge a link), the field helpers `required` and `optional`), `taxonomy.py` (the 14
@@ -82,7 +94,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `data/__init__.py`, the one module besides `registerfs.py` allowed a file read (importlib.resources
     `read_bytes`, from a fixed allow-list of names)
   - `yamlio/` - `loader.py`: strict YAML loading (UTF-8 only; every scalar stays text with its
-    line and quote style; no aliases, tags, merge keys or duplicate keys) and `emitter.py`: the one
+    line and quote style; no aliases, tags, merge keys or duplicate keys), and `has_comment`
+    (a `#` between two `yaml.scan` tokens, or in a block scalar's header line; a `#` inside a
+    scalar is text; PyYAML's parser drops comments, so it scans beside the loader) and `emitter.py`: the one
     way brg writes a record or config file (`emit(model)` returns an `Emitted`, read through
     `.content`: canonical bytes, free text always double-quoted, the E410 set refused, `computed`
     never written, nothing over `MAX_BYTES`; no I/O, no PyYAML). Only `emit` can make an `Emitted`
@@ -96,7 +110,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `ScriptedPrompter`; answers trimmed, length-limited (500; 4,000 for "what could happen") and
     refused if E410 would flag them, three tries a question; refuses to start with no terminal;
     Ctrl-C and end of input are `PromptCancelledError`; no flow logic, and no refused answer is
-    ever printed or logged
+    ever printed or logged; `text` takes an optional `check` that returns a fixed refusal sentence
+    (it counts toward the same three tries)
   - `lint/` - the rule registry and report; no file I/O: `registry.py` (`@rule`, `RULES`, `RESERVED`;
     registration fails at import for no Fix text, a bad or duplicate or reserved code, the wrong
     R38 area group, or no examples; `@rule` decorates a check, a function from the loaded register
@@ -110,13 +125,15 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     superseded by itself), `rules_links.py` (E400-E404, E405 and W405, W406, W407:
     each reads the link fields of the records that loaded through `core/links.py`; a finding names
     the field, never the link or its host; the first warning rules; also each `scheme://` link
-    inside a free-text field; E405 and W405 read `evidence_domains` from `register.governing`, the
+    inside a free-text field; `LINK_FLAGS`, `link_codes` and `text_link_codes` are the one table
+    `brg new` also reads, so a link it accepts is one lint finds no error in; E405 and W405 read `evidence_domains` from `register.governing`, the
     default branch's, and do not run when it is undetermined), `rules_text.py` (E410: every value and key of every parsed file and
     every record file name; W411 and W420: the free-text fields of the records that loaded,
     `FREE_TEXT_FIELDS` in `rules_records.py`; a finding never carries the text, key or character),
     `baseline.py` (reads the default branch through `git.py` into a `Baseline`: `BaselineOptions`,
     `resolve`; the default branch is the `--default-branch` flag, then `refs/remotes/origin/HEAD`,
-    then `default_branch` in bearing.yaml, last because a pull request can edit it),
+    then `default_branch` in bearing.yaml, last because a pull request can edit it;
+    `default_branch_name` gives the same choice as a name, derived from the same order, for R29),
     `content.py` (what the default branch's records say and which tracked files are binary, from one
     `read_blobs` read; `read_facts` loads a blob like a working-tree file and a blob that fails is
     left out; the settings that loosen a check (`binary_allow`, `evidence_domains`,
@@ -132,19 +149,48 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     skipped; a finding names a file, or "this branch"; these compare through `register.baseline`),
     `examples.py` (the valid records and roles.yaml the examples build on),
     `report.py` (`Finding`, `LintResult`, the message and totals lines; no color) and `runner.py`
-    (`lint(root, baseline)`: the loader's findings plus every check's, sorted once with
+    (`lint(root, baseline)`: `with_baseline` (the load with the default branch read, which `brg edit`
+    also uses) then `check`, the loader's findings plus every rule's, sorted once with
     `finding_order`; with no `baseline` options nothing is compared and W301 never appears, `brg lint`
     always passes them; `exit_status`: 1 only when an error exists); `registry.py`'s `GitExample` is an
     example that carries a git history for the rules that compare with the default branch (`brg explain`
     prints it as a short "History:" list before the files)
-  - `commands/` - `lint.py`, `explain.py`, `evidence.py` and `init.py`: what `brg lint`, `brg explain`,
-    `brg evidence hash` and `brg init` do (`init.py`: refuse unless the folder is the top of a git
+  - `commands/` - `lint.py`, `explain.py`, `evidence.py`, `init.py`, `new.py`, `edit.py`, `guard.py`
+    and `questions.py`: what `brg lint`, `brg explain`, `brg evidence hash`, `brg init`, `brg new`
+    and `brg edit` do (`guard.py`: `require_bearing`, the refusal of a folder with no `bearing.yaml`
+    that `lint`, `new` and `edit` share, `check_default_branch`, `require_config` (the three config
+    files must load) and `require_working_branch` (R29: a repository, a named branch, not the
+    default); `questions.py`: `ask_role`, `ask_level`, `build_model` and `warnings_for`, which `new`
+    and `edit` both ask and report through; `edit.py`: see below; `new.py`: refuse a missing or bad config file and any place but a
+    branch that is not the default branch (R29), ask the menu and then the five answers of a risk,
+    the four of an issue or the five of a finding (with the optional fix-by date and ticket link, the
+    root-cause chain and the risk to link to), or the Not sure questions (R20; three no answers
+    write nothing and exit 0), write once through `create_record` after the last answer, print the
+    path, status and next step (R27); `linking.py`: `ask_risk_link` (R25: the closest three active
+    risks of the working tree, one by ID, or none with a reason; never edits the risk, R26) and the
+    link checks every free-text answer and the ticket link get, through the lint rules' own table; `today` is an argument, read from the clock only in `cli.py`; `init.py`: refuse unless the folder is the top of a git
     working tree and no target exists, ask, build every file in memory, write through
     `create_new_register`; nothing is committed, pushed or fetched), called from `cli.py`; `evidence.py`'s `sha256_hex` is the one function
     outside `registerfs.py` that opens a file: the one a user names, which is not a register file (stat
     first and refuse anything but a regular file, then open with `O_NONBLOCK`, then fstat and refuse
     if it is not the same file; a symlink the user names is followed)
-  - `cli.py` - the Typer app (`init`, `lint`, `explain`, `evidence hash`); the only place typed errors become
+  - `commands/edit.py` - `brg edit <ID>` (R28): refuse before any question (a bad ID, no
+    `bearing.yaml`, a bad config file, the R29 branch checks, no such record, a record that did not
+    load or has two files, `closed` or `superseded`, an error-level finding in its own file, a
+    comment in the file), ask y/n (default no) if the file is not in brg's canonical layout, show the
+    statuses the record may move to (from the merge-base status; `accepted` only with an active
+    acceptance naming the risk), ask only the gate fields the move needs and the record lacks (one
+    table, worked out again after each answer), then read the file again, refuse if its bytes
+    changed, and write once through `replace_record`. The ID is never a path: the file is found among
+    the loaded records. A risk moved to `accepted` prints a note that brg does not enforce approvals
+    (the pull request review is the approval); it writes nothing but `status` and the fields asked
+    for, and never `computed`
+  - `commands/rootcause.py` - `ask_root_cause(ask)`: runs the root-cause chain through a `Prompter`
+    and returns a `RootCause` (`brg new` calls it for an issue and a finding; its optional `check` goes to every cause question). It writes nothing and catches no
+    prompt error: Ctrl-C, end of input and a third unusable answer leave the command and nothing is
+    saved, while `?` ends the chain and keeps the causes so far; the yes/no question has no default
+    and is not asked after the fifth answer
+  - `cli.py` - the Typer app (`init`, `new`, `edit`, `lint`, `explain`, `evidence hash`); the only place typed errors become
     a message and an exit code (a typed error is exit 2, as a usage error is; a cancelled prompt
     is exit 130)
 - `docs/PRD.md` - the approved requirements, R1-R106 (v1.0); not packaged
@@ -217,6 +263,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     `run_example` lints an example, building the repository first for a `GitExample`;
     `conftest.py` adds `--update-golden`
   - `_records.py` - helpers the record tests share
+  - `_init_answers.py` - `script`, `role_answers` and `EDGES`: the answers of one scripted `brg init`,
+    for the tests that set a register up through it (`test_init.py`, `test_new.py`)
   - `_emitted.py` - `forge_emitted_for_tests`: an `Emitted` that `emit` did not make, for tests of
     the writers only
   - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
@@ -247,12 +295,81 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     each existing target refused before a question, a target that appears later, the repository-top
     refusal, the sample stub, exit codes 0, 1, 2 and 130, no git command that writes, no answer in any
     output or log)
+  - `test_new_issue.py`, `test_new_finding.py`, `test_new_not_sure.py`, `test_new_checks.py`,
+    `_new_setup.py` - the issue and finding paths end to end (every question and its wording, dates,
+    the ticket link and links in text against lint, the scanner ID, the chain and `?`, the closest
+    risks, a risk by ID, no risk with a reason, closed risks never offered, the risk file untouched,
+    Ctrl-C at every question), R17's switch carrying the title, Not sure (each yes, three no, exit
+    0), `brg init` then each kind of record then `brg lint --require-baseline`, and the pure checks
+    (`check` in the prompt layer, the ranking, the date and scanner-ID tables, and every link of a
+    fixed table given the same verdict by the prompt and by lint)
+  - `test_edit.py`, `test_edit_e2e.py`, `test_comment_detector.py`, `_edit_setup.py` - `brg edit`:
+    each refusal before a question (an ID that looks like a path among them), the menu from the
+    merge-base status, each risk gate (assessing, active with every response, mitigate with its
+    actions and milestones, transfer, superseded), a field already there never asked, the layout
+    question, `accepted` offered only with an active acceptance, the approval note, nothing written
+    before the last answer or on Ctrl-C (at every question), a file that changed while brg asked,
+    canaries in no output or log; `brg init`, `brg new`, then edit through each gate with
+    `brg lint --require-baseline` clean at each step (each step is committed on `main`, because E202
+    compares with the merge-base); and the comment detector's table (what is and is not a comment)
+  - `test_triage.py`, `test_new.py` - the menu and the gap check (every opening, whole words, no
+    match inside a word), the choice lines (exact text, no float, trailing zeros), and `brg new` end
+    to end: each refusal before a question (no `bearing.yaml`, a missing or bad config file, not a
+    repository, detached HEAD, the default branch by flag, remote HEAD and `bearing.yaml`, an
+    unnameable default branch), each menu choice reaching its first question, the written file, the IDs (tree, tip, merge-base),
+    nothing written before the last answer or on Ctrl-C, the warnings, a canary in no output or log,
+    the exit codes 0, 1, 2 and 130, and `brg init` then `brg new` then `brg lint` on a feature branch
+  - `test_rootcause.py`, `test_rootcause_flow.py`, `test_prompt_wording.py` - the chain's rules (header,
+    both prompt texts, `shorten` at the limit and around combining marks, flags and modifiers, the
+    status words against the schema, an empty `causes` round-tripping); the runner with
+    `ScriptedPrompter` (yes at steps 1 to 4, the step limit, `?` at steps 1 to 5, an E410, empty or
+    too long answer refused and never echoed, cancellation); and R24: no string constant in `src/`
+    says "why" or "5-Whys" (docstrings aside), with the exempt files (`lint/`, `commands/explain.py`,
+    `schema/`) named and kept from prompting
   - `test_project_config.py` - `pyproject.toml` guardrails
   - `test_claude_settings.py` - `.claude/settings.json` keeps every deny, ask, Read() and Edit()
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and
     `AGENTS.md` keeps the rules the settings depend on
   - `test_readme.py` - keeps the README images, alt text and lockups intact
-  - `_proc.py` - the only place the tests start a process
+  - `_proc.py` - the only place the tests start a process, except `walkthrough/ptydriver.py`, which
+    starts the program under test in a pseudo-terminal (`pty.fork`, or pipes for its own checks)
+  - `walkthrough/` - the terminal walkthrough, a package (one of the two folders under `tests/` with an
+    `__init__.py`, the other is `mutation/`; test files there import as `walkthrough.<name>`). `scenarios.py` holds every
+    `brg init`, `brg new` and `brg edit` scenario as data (between runs a scenario can `Land` the
+    working tree on `main` and branch again, `Rewrite` a file by hand or `Create` one: edit judges a
+    move against the merge-base) (steps: the text to wait for, then the answer, Enter
+    or Ctrl-C; the exit code; the files that must and must not exist; the commands to run after, for
+    example `brg lint --require-baseline` and its last line; a canary for each "never echoed"
+    check); `ptydriver.py` plays one program in a pseudo-terminal (echo off, so the screen holds only
+    what brg printed; every wait has a timeout and a stuck program is killed) and writes the
+    transcript (a secret answer is marked by its length, never recorded); `playback.py` builds each
+    scenario's temporary folder (the first scenario, a full `brg init`, is run once and copied by
+    the others; if it fails they are "not run") and checks the result; `__main__.py` is
+    `python -m walkthrough` (`--list`, `--only`, `--keep`, `--transcript PATH`). Test files:
+    `test_walkthrough.py` (one test per scenario, marked `walkthrough`; skipped with a reason where
+    no pseudo-terminal can be opened, such as the sandbox) and `test_runner.py` (the runner's own
+    checks: a wrong expected line fails, a step that never appears times out, a crash fails with the
+    transcript kept, a secret is never recorded; each on pipes, which the sandbox runs, and in a
+    pseudo-terminal). Unix only: where there is no `pty`, `make walkthrough` says so and exits 2
+  - `mutation/` - the mutation harness, a package beside `walkthrough/` (so its test imports as
+    `mutation.test_harness`); standard library only, every process through `_proc.py`. `model.py`
+    (`Mutant`: name, source file, the exact text to replace, the replacement, the covering test
+    files; `load_mutants` reads a file's `MUTANTS` list), `harness.py` (the rules below, in code) and
+    `__main__.py` (`python -m mutation FILE`, `--timeout`, `--workers`). The rules: every `old` text
+    occurs exactly once in its file, and any other count, a missing file or a repeated name refuses
+    the run before any mutant starts (exit 2); a baseline run of all covering files in a clean
+    scratch copy must pass; each mutant runs alone in its own scratch copy (the working tree minus
+    `.git`, `.venv` and caches) with `PYTHONPATH` at the copy, `<package>.__file__` checked to be
+    under it, a built environment (no `COV_CORE_*`), and `pytest -x --no-cov -q`, on CPUs minus one
+    workers; a failing test or a timeout is CAUGHT, "no tests selected" is SURVIVED, a pass is re-run
+    once against the whole suite (SURVIVED only if that passes too, and only if the whole suite
+    passes in a clean copy), a mutant that stops pytest collecting is an ERROR; `git status
+    --porcelain` must be the same before and after; the copies are removed at the end; one line per
+    mutant, a total and the times; exit 0 only if none survived or errored. `mutants/prNN.py` holds
+    one PR's list (`pr16.py` is PR 16's 27). `fixture/` is a tiny package (its test files are named
+    `checks_*.py` so the main run does not collect them) and `test_harness.py` is the self-test: a
+    caught mutant, a survivor, a text not found (refused), a hang (timeout is caught), no tests
+    selected (survived), and the rules around them. It runs in `make check`; `make mutate` does not
   - `conftest.py` - `--update-golden`; an autouse fixture that gives every test the `bearing_register`
     logger (handlers, level, propagate) as it found it; and a `pytest_runtest_call` hook that fails a
     test during which any logging handler failed (`Handler.handleError` is called), reporting only the
@@ -262,7 +379,10 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     subprocess (the underscore name keeps the probe out of a plain run)
 - `Makefile` - `make check` (ruff, mypy, pytest with the coverage floor), `make audit`
   (pip-audit, as in CI), `make hooks` (installs `.githooks/`), `make fields` (regenerates
-  `docs/fields.md`); `make help` lists them
+  `docs/fields.md`), `make walkthrough` (plays the interactive scenarios in a real terminal; run
+  it in a Mac or Linux terminal, not the sandbox), `make mutate MUTANTS=tests/mutation/mutants/prNN.py`
+  (runs each mutant of that list alone against the tests that cover it: CAUGHT or SURVIVED per
+  mutant; not run by `make check` or CI); `make help` lists them
 - `.githooks/pre-push` - runs gitleaks on the commits being pushed
 - `.claude/settings.json` - shared Claude Code permissions (deny and ask rules, no allow
   rules) and the sandbox pilot; agents never edit it. Network access is enforced by
@@ -328,7 +448,13 @@ the version CI pins:
 - Push a branch with `git push origin <branch>`. Never use `-u` or `--set-upstream`: the
   sandbox can't write `.git/config`, so the push fails.
 - A test that needs a pseudo-terminal (pty) skips outside CI, with the reason in the skip
-  message, and runs in CI. The sandbox can't allocate a pty.
+  message, and runs in CI. The sandbox can't allocate a pty. The walkthrough tests
+  (`tests/walkthrough/`) are the one exception: they try to open a pty and run wherever one opens
+  (a Mac terminal, CI), and skip with the reason where none does.
+- A PR with code changes adds `tests/mutation/mutants/prNN.py` (mutants for the code it changes) and
+  reports the result of `make mutate MUTANTS=tests/mutation/mutants/prNN.py` in the PR.
+- A PR that adds or changes a question `brg init` or `brg new` asks (or any other interactive
+  prompt) adds or updates its scenario in `tests/walkthrough/scenarios.py`.
 - A test that says a value is never echoed, printed or logged uses a canary that can't appear in other
   output by chance: build it around `brgzq9` and keep the shape under test (`-brgzq9`, `brgzq9..x`,
   `$(brgzq9)`), and check it with `never_shown` in `tests/_canary.py`, which refuses a weak value and
@@ -344,6 +470,9 @@ the version CI pins:
   deploy or `infra/`, say in the plan that a baseline re-audit is due and name the controls
   that start to apply. The owner decides when to run it.
 - Handle typed errors at the CLI boundary; users see a plain message, not a stack trace.
+- `brg new` (and `brg edit` and `brg renumber` when they land) never write on the default branch or
+  on a detached HEAD, and refuse before the first question without naming the branch (R29). `brg
+  lint` and `brg new` refuse a folder with no `bearing.yaml`.
 - Pin every dependency exactly, to the newest release at least 7 days old, and add
   a row to `docs/decisions.md` for each tool or library you add.
 - Keep exclude-newer as the first key under [tool.uv]; never remove or loosen it to get a

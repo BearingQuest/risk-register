@@ -463,6 +463,22 @@ def test_a_name_outside_the_config_table_is_refused_before_any_io(
         fs.read_config(name)
 
 
+def test_has_config_says_whether_the_name_is_there_without_reading_it(
+    fs: RegisterFs, root: Path, tmp_path: Path
+) -> None:
+    assert not any(fs.has_config(name) for name in registerfs.CONFIG_FILES)
+    (root / "bearing.yaml").write_bytes(b"mode: live\n")
+    (root / "roles.yaml").symlink_to(tmp_path / "nowhere.yaml")  # a dangling link is still there
+    (root / "appetite.yaml").mkdir()
+    assert [fs.has_config(name) for name in registerfs.CONFIG_FILES] == [True, True, True]
+
+
+@pytest.mark.parametrize("name", ["other.yaml", "../bearing.yaml", "BEARING.YAML", ""])
+def test_has_config_refuses_a_name_outside_the_table(fs: RegisterFs, name: str) -> None:
+    with pytest.raises(InputError):
+        fs.has_config(name)
+
+
 def test_a_symlinked_config_file_is_refused_and_its_target_never_read(
     fs: RegisterFs, root: Path, tmp_path: Path
 ) -> None:

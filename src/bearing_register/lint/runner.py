@@ -7,7 +7,7 @@ from bearing_register.lint.baseline import BaselineOptions, resolve
 from bearing_register.lint.content import read_content
 from bearing_register.lint.registry import RULES
 from bearing_register.lint.report import Finding, LintResult
-from bearing_register.register import finding_order, load_register
+from bearing_register.register import RegisterLoad, finding_order, load_register
 
 
 def lint(root: Path, baseline: BaselineOptions | None = None) -> LintResult:
@@ -21,8 +21,18 @@ def lint(root: Path, baseline: BaselineOptions | None = None) -> LintResult:
     """
     loaded = load_register(root)
     if baseline is not None:
-        loaded = replace(loaded, baseline=resolve(root, loaded.bearing, baseline))
-        loaded = read_content(root, loaded)
+        loaded = with_baseline(root, loaded, baseline)
+    return check(loaded)
+
+
+def with_baseline(root: Path, loaded: RegisterLoad, baseline: BaselineOptions) -> RegisterLoad:
+    """`loaded` with the default branch read through git: its record IDs, what they say and the
+    settings that loosen a check. `brg lint` and `brg edit` both come through here."""
+    return read_content(root, replace(loaded, baseline=resolve(root, loaded.bearing, baseline)))
+
+
+def check(loaded: RegisterLoad) -> LintResult:
+    """The loader's findings plus every rule's, sorted once."""
     findings = [
         Finding(problem.code, problem.path, problem.line, problem.field, problem.kind)
         for problem in loaded.problems
