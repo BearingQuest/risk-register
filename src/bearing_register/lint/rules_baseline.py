@@ -73,12 +73,15 @@ def _tree(*pairs: tuple[str, str]) -> dict[str, str]:
     area="setup",
     title="Two record files hold one ID",
     why="Two files in this register carry one record ID, so a reference to it could mean either.",
-    fix="Give one of the records a new ID and update every reference to it.",
+    fix="Run `brg renumber` on one of the records to give it a new ID.",
     passing={RISK_PATH: RISK, RISK_TWO_PATH: RISK_TWO},
     failing={RISK_PATH: RISK, "risks/R-0001-reused-passwords.yaml": RISK},
     detail=(
         "The ID is the one in the file name. This rule looks at the files in the working tree "
-        "only; a clash with a record that is on the default branch is BRG-E106."
+        "only; a clash with a record that is on the default branch is BRG-E106. `brg renumber` "
+        "never changes a file that is on the default branch, and asks which one to change when "
+        "both are new on this branch. It leaves the references to the ID as they are in that "
+        "case, because they could mean either record, and lists them."
     ),
 )
 def duplicate_ids(register: RegisterLoad) -> Iterable[Finding]:
@@ -116,12 +119,11 @@ _E106_HISTORY = (
     ),
     detail=(
         "An ID counts as added by this branch when it is in the working tree and on the default "
-        "branch's tip but not at the merge-base. The `brg renumber` command is not available yet: "
-        "until it is, change the ID in the file name and inside the file by hand, and update every "
-        "reference to it. Two open pull requests that add the same new ID are not compared with "
-        "each other here, because lint reads no host API: the generated workflow keeps branches "
-        "up to date and lints every push to the default branch (R101), so the later pull "
-        "request fails on this rule."
+        "branch's tip but not at the merge-base. `brg renumber` gives this branch's record the "
+        "next free ID, moves its file and updates every reference to it. Two open pull requests "
+        "that add the same new ID are not compared with each other here, because lint reads no "
+        "host API: the generated workflow keeps branches up to date and lints every push to the "
+        "default branch (R101), so the later pull request fails on this rule."
     ),
 )
 def reused_id(register: RegisterLoad) -> Iterable[Finding]:

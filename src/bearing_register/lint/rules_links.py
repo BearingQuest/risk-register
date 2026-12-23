@@ -16,9 +16,11 @@ from bearing_register.data import read_data_file
 from bearing_register.lint.examples import BEARING, RISK_PATH, risk_with
 from bearing_register.lint.registry import rule
 from bearing_register.lint.report import Finding
-from bearing_register.lint.rules_records import Loc, _finding, _walk, field_path, free_texts
+from bearing_register.lint.rules_records import _finding, free_texts
 from bearing_register.register import LoadedRecord, RegisterLoad
 from bearing_register.schema.config import EvidenceAction
+from bearing_register.schema.refs import Loc, field_path
+from bearing_register.schema.refs import walk as _walk
 
 # Every field that holds a link, as `docs/fields.md` writes the path. tests/test_lint_links.py
 # checks this against the schema, so a new link field can't be missed.

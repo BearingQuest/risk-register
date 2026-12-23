@@ -82,8 +82,18 @@ class Create:
     text: str
 
 
+@dataclass(frozen=True)
+class Mainline:
+    """Not a run of `brg`: another branch's file reaches `main` while this branch keeps its own.
+    The working tree is committed on this branch, the file is committed on `main`, and HEAD comes
+    back here. It is how two branches come to hold one ID (`brg renumber`)."""
+
+    path: str
+    text: str
+
+
 # What a scenario does, in order: runs of brg, commands that follow it, and the hand edits between.
-Action = Run | Command | Land | Rewrite | Create
+Action = Run | Command | Land | Rewrite | Create | Mainline
 
 
 @dataclass(frozen=True)
@@ -859,7 +869,173 @@ EDIT_SCENARIOS: tuple[Scenario, ...] = (
     ),
 )
 
-SCENARIOS: tuple[Scenario, ...] = (*INIT_AND_NEW_SCENARIOS, *EDIT_SCENARIOS)
+# -- brg renumber ---------------------------------------------------------------------------------
+
+NEW_RISK_FILE = RISK_FILE.replace("R-0001", "R-0002")
+OTHER_RISK_FILE = "risks/R-0001-vendor-outage-stops-billing.yaml"
+OTHER_RISK_WHAT = (
+    "Because the vendor has one data centre, an outage could stop billing, so cash flow could slip."
+)
+OTHER_RISK_TEXT = f"""\
+id: R-0001
+type: threat
+status: identified
+title: Vendor outage stops billing
+what_could_happen: "{OTHER_RISK_WHAT}"
+owner: security
+likelihood: moderate
+impact: high
+horizon_months: 12
+created: 2026-12-02
+"""
+RENUMBER_NEXT = (
+    "Next: run brg lint --require-baseline, then commit it on this branch and open a pull request."
+)
+WHICH_RECORD = "More than one file holds that ID. Which record do you want to give a new ID?"
+RENUMBER_LAYOUT = (
+    "These files are not in brg's standard layout. brg will rewrite them in that layout, "
+    "with the same content:"
+)
+ISSUE_RUN = new(
+    menu("2"),
+    *issue_questions(),
+    *one_cause(),
+    link_to_risk(),
+    made(ISSUE_FILE, "status open · linked to R-0001 · root cause actionable, 1 step"),
+)
+
+
+def renumber(*steps: Step, exit_code: int = 0, absent: tuple[str, ...] = ()) -> Run:
+    return Run(("renumber", RISK_ID), steps, exit_code, absent)
+
+
+# The risk and an issue that names it are on this branch; `main` has taken R-0001 for another risk.
+CLASH = (RISK_RUN, ISSUE_RUN, Mainline(OTHER_RISK_FILE, OTHER_RISK_TEXT))
+
+RENUMBER_SCENARIOS: tuple[Scenario, ...] = (
+    Scenario(
+        "renumber: the ID main took, with an issue that names the risk",
+        TEMPLATE_BRANCH,
+        (
+            *CLASH,
+            renumber(
+                see(
+                    f"Renumbered {RISK_ID} to R-0002",
+                    f"  {RISK_FILE} -> {NEW_RISK_FILE}",
+                    f"  updated {ISSUE_FILE}: risks[]",
+                    RENUMBER_NEXT,
+                ),
+                absent=(WHICH_RECORD, "Go on?"),
+            ),
+        ),
+        must_exist=(NEW_RISK_FILE, ISSUE_FILE),
+        must_not_exist=(RISK_FILE,),
+        after=(LINT_TWO,),
+    ),
+    Scenario(
+        "renumber: two new files hold the ID, and the person picks one",
+        TEMPLATE_BRANCH,
+        (
+            RISK_RUN,
+            Create(OTHER_RISK_FILE, OTHER_RISK_TEXT),
+            renumber(
+                choice(WHICH_RECORD, "2", f"  1. {RISK_FILE}", f"  2. {OTHER_RISK_FILE}"),
+                Step((RENUMBER_LAYOUT, OTHER_RISK_FILE, "Go on? (y/n): "), "y"),
+                see(
+                    f"Renumbered {RISK_ID} to R-0002",
+                    f"  {OTHER_RISK_FILE} -> {OTHER_RISK_FILE.replace('R-0001', 'R-0002')}",
+                    "  rewritten in brg's standard layout: "
+                    + OTHER_RISK_FILE.replace("R-0001", "R-0002"),
+                    RENUMBER_NEXT,
+                ),
+            ),
+        ),
+        must_exist=(RISK_FILE, OTHER_RISK_FILE.replace("R-0001", "R-0002")),
+        must_not_exist=(OTHER_RISK_FILE,),
+        after=(LINT_TWO,),
+    ),
+    Scenario(
+        "renumber: Ctrl-C at the choice of file",
+        TEMPLATE_BRANCH,
+        (
+            RISK_RUN,
+            Create(OTHER_RISK_FILE, OTHER_RISK_TEXT),
+            renumber(cancel(WHICH_RECORD, CHOICE_PROMPT), exit_code=130),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "renumber: a file out of brg's layout, and the person says no",
+        TEMPLATE_BRANCH,
+        (
+            RISK_RUN,
+            Rewrite(RISK_FILE, *PLAIN_TITLE),
+            renumber(
+                Step((RENUMBER_LAYOUT, RISK_FILE, "Go on? (y/n): "), "n"),
+                see("Nothing was changed."),
+            ),
+        ),
+        must_exist=(RISK_FILE,),
+        must_not_exist=(NEW_RISK_FILE,),
+        unchanged=True,
+    ),
+    Scenario(
+        "renumber: a merged ID is refused",
+        RISK_MAIN,
+        (
+            renumber(
+                see(
+                    "brg renumber: that record is already on the default branch, and a merged ID "
+                    "never changes; nothing was written"
+                ),
+                exit_code=2,
+            ),
+        ),
+        unchanged=True,
+    ),
+    Scenario(
+        "renumber: a referring file with a comment is refused",
+        TEMPLATE_BRANCH,
+        (
+            *CLASH,
+            Rewrite(ISSUE_FILE, "status: open\n", "# a note\nstatus: open\n"),
+            renumber(
+                see(
+                    "brg renumber: these files have a comment, and brg would drop it when it "
+                    "rewrote them; nothing was written. Move the comments out of them, then run "
+                    "brg renumber again:",
+                    ISSUE_FILE,
+                ),
+                exit_code=2,
+                absent=(WHICH_RECORD, "Go on?"),
+            ),
+        ),
+        must_exist=(RISK_FILE, ISSUE_FILE),
+        must_not_exist=(NEW_RISK_FILE,),
+        unchanged=True,
+    ),
+    Scenario(
+        "renumber: on the default branch",
+        TEMPLATE_MAIN,
+        (
+            renumber(
+                see(
+                    "brg renumber: you are on the default branch; create a branch first, "
+                    "then run brg renumber again"
+                ),
+                exit_code=2,
+                absent=(WHICH_RECORD, "Go on?"),
+            ),
+        ),
+        unchanged=True,
+    ),
+)
+
+SCENARIOS: tuple[Scenario, ...] = (
+    *INIT_AND_NEW_SCENARIOS,
+    *EDIT_SCENARIOS,
+    *RENUMBER_SCENARIOS,
+)
 
 # The name a scenario's checks and the transcript use for itself: unique, and safe in a file name.
 _SLUG = re.compile(r"[^a-z0-9]+")

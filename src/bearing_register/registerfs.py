@@ -18,7 +18,7 @@ import os
 import secrets
 import stat
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Literal, Self
@@ -38,6 +38,9 @@ from bearing_register.yamlio.emitter import Emitted
 from bearing_register.yamlio.loader import MAX_BYTES
 
 UNSAFE_FILE = "BRG-E004"
+RENUMBER_CHANGED = (
+    "a record file changed while brg was working; nothing was written. Run brg renumber again"
+)
 
 # The config files at the register root. A fixed table: nothing else is read from the root.
 CONFIG_FILES = ("bearing.yaml", "roles.yaml", "appetite.yaml")
@@ -66,6 +69,28 @@ EntryKind = Literal["regular", "symlink", "directory", "other"]
 class Entry:
     name: str
     kind: EntryKind
+
+
+@dataclass(frozen=True)
+class Rewrite:
+    """One record file `renumber_record` changes: the bytes it must still hold, and what it becomes.
+    For the renumbered record itself, `data` is the content of its new file."""
+
+    record_type: RecordType
+    filename: str
+    before: bytes = field(repr=False)
+    data: Emitted = field(repr=False)
+
+
+@dataclass(frozen=True)
+class _Step:
+    """One change `renumber_record` may have to take back: a file it replaced (put `before` back)
+    or removed (make it again)."""
+
+    kind: Literal["replaced", "removed"]
+    record_type: RecordType
+    filename: str
+    before: bytes = field(repr=False)
 
 
 def _require_emitted(data: object) -> Emitted:
@@ -328,30 +353,160 @@ class RegisterFs:
         except FileNotFoundError:
             raise RegisterFsError(path, "doesn't exist") from None
         try:
+            self._replace_file(folder, filename, path, content)
+        finally:
+            os.close(folder)
+
+    @staticmethod
+    def _replace_file(folder: int, filename: str, path: str, content: bytes) -> None:
+        """Replace a file that is there with `content`: a temp file in the same folder, then an
+        atomic rename over it."""
+        try:
+            os.stat(filename, dir_fd=folder, follow_symlinks=False)
+        except OSError:
+            raise RegisterFsError(path, "doesn't exist") from None
+        temp = f"{_TEMP_PREFIX}{secrets.token_hex(8)}"
+        try:
+            fd = os.open(temp, _CREATE_FLAGS, _FILE_MODE, dir_fd=folder)
+        except OSError:
+            raise RegisterFsError(path, "can't be replaced") from None
+        try:
             try:
-                os.stat(filename, dir_fd=folder, follow_symlinks=False)
-            except OSError:
-                raise RegisterFsError(path, "doesn't exist") from None
-            temp = f"{_TEMP_PREFIX}{secrets.token_hex(8)}"
-            try:
-                fd = os.open(temp, _CREATE_FLAGS, _FILE_MODE, dir_fd=folder)
-            except OSError:
+                _write_all(fd, content)
+                _sync(fd)
+            finally:
+                os.close(fd)
+            os.replace(temp, filename, src_dir_fd=folder, dst_dir_fd=folder)
+        except BaseException as error:
+            _unlink_quietly(folder, temp)
+            if isinstance(error, OSError):
                 raise RegisterFsError(path, "can't be replaced") from None
+            raise
+        _sync(folder)
+
+    # -- renumbering a record (`brg renumber`) -----------------------------------------
+
+    def renumber_record(self, old: Rewrite, new_filename: str, rewrites: Sequence[Rewrite]) -> None:
+        """Give a record a new ID: create `new_filename` with `old.data`, replace each file in
+        `rewrites` (the records that refer to it), then remove the old file. All of it or none.
+
+        Everything is checked in memory first: every item must be an `Emitted`, every name must
+        pass `parse_record_filename`, nothing may be too large, and no file may appear twice. Then
+        every file named is read again, and if any holds other bytes than its `before` the call
+        raises `InputError` and writes nothing. The new file is made first (O_EXCL, no symlink
+        followed, refused if the new ID has a file) and the old one is removed last, so a record is
+        always on disk.
+
+        If anything fails, including Ctrl-C, what this call did is undone newest first: the old file
+        is made again, each replaced file gets its `before` bytes back, the new file is removed.
+        Undoing is best effort, as in `create_new_register`. A kill between making the new file and
+        removing the old one leaves the same record in both files under two different IDs, so
+        BRG-E105 does not fire: lint may show only a W120 warning (and BRG-E106 on the old file when
+        the ID was a clash). The recovery is to delete the old file by hand; running `brg renumber`
+        again would make a second copy under the next ID.
+        """
+        record_type = old.record_type
+        new_content = _require_emitted(old.data).content
+        changes = [(item, _require_emitted(item.data).content) for item in rewrites]
+        _check_name(record_type, old.filename)
+        _check_name(record_type, new_filename)
+        old_id, _ = parse_record_filename(old.filename)
+        new_id, _ = parse_record_filename(new_filename)
+        if old_id == new_id:
+            raise InputError("a renumbered record needs a new ID")
+        new_path = f"{record_type.folder}/{new_filename}"
+        _check_size(new_path, new_content)
+        seen = {(record_type, old.filename)}
+        for item, content in changes:
+            _check_name(item.record_type, item.filename)
+            key = (item.record_type, item.filename)
+            if key in seen:
+                raise InputError("a record file can be changed only once in one renumbering")
+            seen.add(key)
+            _check_size(f"{item.record_type.folder}/{item.filename}", content)
+        made: Journal = []
+        undone: list[_Step] = []
+        try:
+            for item in (old, *rewrites):
+                if self.read_record(item.record_type, item.filename) != item.before:
+                    raise InputError(RENUMBER_CHANGED)
+            self._create_new_record(record_type, new_id, new_filename, new_content, made)
+            for item, content in changes:
+                undone.append(_Step("replaced", item.record_type, item.filename, item.before))
+                self._replace_record_bytes(item.record_type, item.filename, content)
+            undone.append(_Step("removed", record_type, old.filename, old.before))
+            self._remove_record(record_type, old.filename)
+        except KeyboardInterrupt:
+            self._undo_renumber(made, undone)
+            raise PromptCancelledError("cancelled; nothing was written") from None
+        except OSError:
+            self._undo_renumber(made, undone)
+            raise RegisterFsError(
+                f"{record_type.folder}/{old.filename}",
+                "couldn't be renumbered; nothing was changed",
+            ) from None
+        except BaseException:
+            self._undo_renumber(made, undone)
+            raise
+
+    def _create_new_record(
+        self, record_type: RecordType, id_text: str, filename: str, content: bytes, made: Journal
+    ) -> None:
+        path = f"{record_type.folder}/{filename}"
+        folder = self._open_folder(record_type)
+        try:
+            if self._id_taken(folder, id_text):
+                raise RecordExistsError(path, "a record with this ID already exists")
+            self._create_file(folder, filename, path, content, made)
+        finally:
+            os.close(folder)
+
+    def _replace_record_bytes(self, record_type: RecordType, filename: str, content: bytes) -> None:
+        path = f"{record_type.folder}/{filename}"
+        try:
+            folder = self._open_folder(record_type)
+        except FileNotFoundError:
+            raise RegisterFsError(path, "doesn't exist") from None
+        try:
+            self._replace_file(folder, filename, path, content)
+        finally:
+            os.close(folder)
+
+    def _remove_record(self, record_type: RecordType, filename: str) -> None:
+        path = f"{record_type.folder}/{filename}"
+        try:
+            folder = self._open_folder(record_type)
+        except FileNotFoundError:
+            raise RegisterFsError(path, "doesn't exist") from None
+        try:
             try:
-                try:
-                    _write_all(fd, content)
-                    _sync(fd)
-                finally:
-                    os.close(fd)
-                os.replace(temp, filename, src_dir_fd=folder, dst_dir_fd=folder)
-            except BaseException as error:
-                _unlink_quietly(folder, temp)
-                if isinstance(error, OSError):
-                    raise RegisterFsError(path, "can't be replaced") from None
-                raise
+                os.unlink(filename, dir_fd=folder)
+            except OSError:
+                raise RegisterFsError(path, "can't be removed") from None
             _sync(folder)
         finally:
             os.close(folder)
+
+    def _undo_renumber(self, made: Journal, steps: list[_Step]) -> None:
+        """Put back what `renumber_record` changed, newest first, then remove the new file. A step
+        is recorded before it is tried, so putting back a file that was never changed is harmless,
+        and a failure here is ignored so the error that started it is the one the caller sees."""
+        for step in reversed(steps):
+            path = f"{step.record_type.folder}/{step.filename}"
+            try:
+                folder = self._open_folder(step.record_type)
+            except OSError, RegisterFsError:
+                continue
+            try:
+                if step.kind == "replaced":
+                    self._replace_file(folder, step.filename, path, step.before)
+                else:
+                    self._create_file(folder, step.filename, path, step.before)
+            except OSError, RegisterFsError:
+                pass
+            finally:
+                os.close(folder)
+        self._undo(made)
 
     # -- writing a new register (`brg init`) -------------------------------------------
 

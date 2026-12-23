@@ -1,10 +1,11 @@
-"""Checks `brg lint`, `brg new` and `brg edit` make before they do anything else."""
+"""Checks `brg lint`, `brg new`, `brg edit` and `brg renumber` make before they do anything else."""
 
 from pathlib import Path
 
 from pydantic_core import PydanticCustomError
 
 from bearing_register import git
+from bearing_register.core.baseline import Baseline
 from bearing_register.errors import InputError
 from bearing_register.lint.baseline import BaselineOptions, default_branch_name
 from bearing_register.register import RegisterLoad
@@ -27,6 +28,13 @@ _NO_DEFAULT = (
     "brg can't tell which branch is the default branch; pass --default-branch so it can "
     "check you are not on it"
 )
+
+
+def ids_in_use(loaded: RegisterLoad, baseline: Baseline) -> frozenset[str]:
+    """Every record ID a new one must not take (PR 13): the files in the working tree (loaded or
+    not), the default branch's tip and its merge-base. `brg new` and `brg renumber` both mint the
+    next ID from this set, so they can't give two records one."""
+    return frozenset(str(found) for found in (*loaded.file_ids, *baseline.tip, *baseline.base))
 
 
 def require_bearing(root: Path) -> None:
