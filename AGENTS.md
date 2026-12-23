@@ -333,8 +333,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `test_readme.py` - keeps the README images, alt text and lockups intact
   - `_proc.py` - the only place the tests start a process, except `walkthrough/ptydriver.py`, which
     starts the program under test in a pseudo-terminal (`pty.fork`, or pipes for its own checks)
-  - `walkthrough/` - the terminal walkthrough, a package (the one folder under `tests/` with an
-    `__init__.py`; test files there import as `walkthrough.<name>`). `scenarios.py` holds every
+  - `walkthrough/` - the terminal walkthrough, a package (one of the two folders under `tests/` with an
+    `__init__.py`, the other is `mutation/`; test files there import as `walkthrough.<name>`). `scenarios.py` holds every
     `brg init`, `brg new` and `brg edit` scenario as data (between runs a scenario can `Land` the
     working tree on `main` and branch again, `Rewrite` a file by hand or `Create` one: edit judges a
     move against the merge-base) (steps: the text to wait for, then the answer, Enter
@@ -351,6 +351,25 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     checks: a wrong expected line fails, a step that never appears times out, a crash fails with the
     transcript kept, a secret is never recorded; each on pipes, which the sandbox runs, and in a
     pseudo-terminal). Unix only: where there is no `pty`, `make walkthrough` says so and exits 2
+  - `mutation/` - the mutation harness, a package beside `walkthrough/` (so its test imports as
+    `mutation.test_harness`); standard library only, every process through `_proc.py`. `model.py`
+    (`Mutant`: name, source file, the exact text to replace, the replacement, the covering test
+    files; `load_mutants` reads a file's `MUTANTS` list), `harness.py` (the rules below, in code) and
+    `__main__.py` (`python -m mutation FILE`, `--timeout`, `--workers`). The rules: every `old` text
+    occurs exactly once in its file, and any other count, a missing file or a repeated name refuses
+    the run before any mutant starts (exit 2); a baseline run of all covering files in a clean
+    scratch copy must pass; each mutant runs alone in its own scratch copy (the working tree minus
+    `.git`, `.venv` and caches) with `PYTHONPATH` at the copy, `<package>.__file__` checked to be
+    under it, a built environment (no `COV_CORE_*`), and `pytest -x --no-cov -q`, on CPUs minus one
+    workers; a failing test or a timeout is CAUGHT, "no tests selected" is SURVIVED, a pass is re-run
+    once against the whole suite (SURVIVED only if that passes too, and only if the whole suite
+    passes in a clean copy), a mutant that stops pytest collecting is an ERROR; `git status
+    --porcelain` must be the same before and after; the copies are removed at the end; one line per
+    mutant, a total and the times; exit 0 only if none survived or errored. `mutants/prNN.py` holds
+    one PR's list (`pr16.py` is PR 16's 27). `fixture/` is a tiny package (its test files are named
+    `checks_*.py` so the main run does not collect them) and `test_harness.py` is the self-test: a
+    caught mutant, a survivor, a text not found (refused), a hang (timeout is caught), no tests
+    selected (survived), and the rules around them. It runs in `make check`; `make mutate` does not
   - `conftest.py` - `--update-golden`; an autouse fixture that gives every test the `bearing_register`
     logger (handlers, level, propagate) as it found it; and a `pytest_runtest_call` hook that fails a
     test during which any logging handler failed (`Handler.handleError` is called), reporting only the
@@ -361,7 +380,9 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
 - `Makefile` - `make check` (ruff, mypy, pytest with the coverage floor), `make audit`
   (pip-audit, as in CI), `make hooks` (installs `.githooks/`), `make fields` (regenerates
   `docs/fields.md`), `make walkthrough` (plays the interactive scenarios in a real terminal; run
-  it in a Mac or Linux terminal, not the sandbox); `make help` lists them
+  it in a Mac or Linux terminal, not the sandbox), `make mutate MUTANTS=tests/mutation/mutants/prNN.py`
+  (runs each mutant of that list alone against the tests that cover it: CAUGHT or SURVIVED per
+  mutant; not run by `make check` or CI); `make help` lists them
 - `.githooks/pre-push` - runs gitleaks on the commits being pushed
 - `.claude/settings.json` - shared Claude Code permissions (deny and ask rules, no allow
   rules) and the sandbox pilot; agents never edit it. Network access is enforced by
@@ -430,6 +451,8 @@ the version CI pins:
   message, and runs in CI. The sandbox can't allocate a pty. The walkthrough tests
   (`tests/walkthrough/`) are the one exception: they try to open a pty and run wherever one opens
   (a Mac terminal, CI), and skip with the reason where none does.
+- A PR with code changes adds `tests/mutation/mutants/prNN.py` (mutants for the code it changes) and
+  reports the result of `make mutate MUTANTS=tests/mutation/mutants/prNN.py` in the PR.
 - A PR that adds or changes a question `brg init` or `brg new` asks (or any other interactive
   prompt) adds or updates its scenario in `tests/walkthrough/scenarios.py`.
 - A test that says a value is never echoed, printed or logged uses a canary that can't appear in other
