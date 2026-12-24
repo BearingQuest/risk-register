@@ -17,16 +17,17 @@
 <p align="center">
   <a href="https://github.com/BearingQuest/risk-register/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/BearingQuest/risk-register/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/BearingQuest/risk-register"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/BearingQuest/risk-register/badge"></a>
-  <img alt="Status: planning stage" src="https://img.shields.io/badge/status-planning_stage-7A4A00">
+  <img alt="Status: in development" src="https://img.shields.io/badge/status-in_development-7A4A00">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1B365D"></a>
   <img alt="Python 3.14 or newer" src="https://img.shields.io/badge/python-3.14+-1B365D">
 </p>
 
 > [!IMPORTANT]
-> Planning stage; not yet usable: `brg init` sets up an empty register and `brg lint` checks it,
-> but there is no release yet, so the workflow `init` writes can't run. The approved
-> requirements are in [docs/PRD.md](docs/PRD.md) and the design in
-> [docs/design.md](docs/design.md).
+> In development: there is no release yet, and it isn't ready for real use. From a clone of
+> this repository, `brg` can set up a register, add, edit and renumber records, and check
+> them. Scoring, approvals and reports aren't built yet, and the workflow that `brg init`
+> writes can't run until the first release. The approved requirements are in
+> [docs/PRD.md](docs/PRD.md) and the design in [docs/design.md](docs/design.md).
 
 Requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
 
@@ -34,6 +35,48 @@ Requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
 $ uv sync
 $ uv run brg --version
 ```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `brg init` | Sets up an empty register and its GitHub workflow, CODEOWNERS and pull request template. |
+| `brg new` | Adds a risk, an issue or a finding. |
+| `brg edit <ID>` | Adds the fields a record's next status needs. |
+| `brg renumber <ID>` | Gives a record on this branch the next free ID and updates every reference to it. |
+| `brg lint` | Checks the register: schema, file names and rules. |
+| `brg explain [code]` | Shows a lint rule, why it exists and a passing and a failing example. `--list` lists every rule. |
+| `brg evidence hash <file>` | Prints a file's SHA-256 in lowercase hex, and nothing else. The file isn't stored. |
+
+`brg new`, `brg edit` and `brg renumber` refuse on the default branch (and on a detached
+HEAD): create a branch first. Run `brg <command> --help` for a command's options. The
+fields of each record type are in [docs/fields.md](docs/fields.md).
+
+Exit codes: `0` the command finished; `1` `brg lint` found an error (also `brg init` when
+you choose the sample register, which isn't available yet); `2` a usage error or a refusal,
+with a plain message; `130` you ended the questions with Ctrl-C or Ctrl-D, and nothing was
+saved.
+
+## Try it
+
+This is a local try-out, from a clone of this repository after `uv sync`. It assumes the
+clone's folder is called `risk-register` and sits next to the new folder; change
+`../risk-register` if yours doesn't.
+
+```console
+$ git init -b main ../my-register
+$ cd ../my-register
+$ uv run --project ../risk-register brg init
+$ git add -A && git commit -m "Set up the register"
+$ git switch -c add-first-risk
+$ uv run --project ../risk-register brg new
+$ uv run --project ../risk-register brg lint
+```
+
+`brg init` and `brg new` ask questions. Choose "Start empty" in `brg init`, because the
+sample register isn't available yet. In a real register, the setup files reach `main`
+through a pull request, as the closing text of `brg init` says; the commit on `main`
+here only stands in for that. New records belong on a branch that starts from `main`.
 
 ## Configuration
 
@@ -55,7 +98,7 @@ $ make help    # list the targets
 $ make check   # ruff lint, ruff format check, mypy (strict), pytest in parallel with an 85% coverage floor, then the walkthrough
 $ make audit   # pip-audit every package locked in uv.lock, as CI does
 $ make hooks   # use .githooks/pre-push, which runs gitleaks on the commits being pushed
-$ make walkthrough   # play brg init and brg new in a real terminal; PASS or FAIL per scenario
+$ make walkthrough   # play brg init, new, edit and renumber in a real terminal; PASS or FAIL per scenario
 $ make mutate MUTANTS=tests/mutation/mutants/pr16.py   # run each mutant against its tests; CAUGHT or SURVIVED
 ```
 
@@ -65,7 +108,8 @@ push to `main`: `check`, `gitleaks`, `semgrep`, `pip-audit` and `zizmor`.
 owner to apply; nothing in this repository applies them.
 
 Four more workflows and a Dependabot config run alongside CI; none is a required
-check. `pip-audit-daily.yml` audits `uv.lock` every day, `scorecard.yml` runs OpenSSF
+check. `autofix-notice.yml` comments on an open pull request when a push to its branch is
+an auto-fix commit, `pip-audit-daily.yml` audits `uv.lock` every day, `scorecard.yml` runs OpenSSF
 Scorecard on `main` and weekly, `claude-review.yml` leaves an automated review on each
 non-draft pull request, and `dependabot.yml` proposes weekly updates for `uv` and
 GitHub Actions with a 7-day cooldown.

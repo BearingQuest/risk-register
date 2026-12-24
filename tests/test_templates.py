@@ -11,7 +11,7 @@ import _renumber_setup
 import _templates
 import pytest
 from _edit_setup import build_risk_at, risk_at
-from _git import git
+from _git import git, init_repo
 from _new_setup import build_root, files, make_root
 from _renumber_setup import build_collision, collision
 from _templates import Templates, digest
@@ -127,3 +127,9 @@ def test_a_run_builds_only_what_the_selected_modules_copy() -> None:
     }
     assert _templates.needed_by([_renumber_setup]) == {"collision"}
     assert _templates.needed_by([types.ModuleType("nothing")]) == set()
+
+
+def test_the_fixture_git_helper_turns_automatic_maintenance_off(tmp_path: Path) -> None:
+    """A detached `maintenance run --auto` after a commit would race with a walk of `.git`."""
+    repo = init_repo(tmp_path / "repo")
+    assert git(repo, "config", "--get", "maintenance.auto") == "false"

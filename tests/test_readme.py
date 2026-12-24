@@ -14,9 +14,13 @@ import hashlib
 import re
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import pytest
+import typer.main
+
+from bearing_register.cli import app
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 README = ROOT / "README.md"
@@ -219,3 +223,50 @@ def test_each_tape_writes_an_existing_gif_in_docs_readme(tape: Path) -> None:
         assert path.is_file(), (
             f"{tape.name}: {output} has not been recorded (run vhs {tape.relative_to(ROOT)})"
         )
+
+
+COMMAND_ROW = re.compile(r"^\|\s*`brg ([^`]+)`\s*\|", re.MULTILINE)
+
+
+def _app_commands(command: Any, prefix: str = "") -> set[str]:
+    """Every runnable command of the Typer app, a sub-command as `group name`."""
+    subcommands = getattr(command, "commands", None)
+    if subcommands is None:
+        return {prefix}
+    names: set[str] = set()
+    for name, sub in subcommands.items():
+        names |= _app_commands(sub, f"{prefix} {name}".strip())
+    return names
+
+
+def _table_commands(text: str) -> set[str]:
+    """The command names in the first column of the README's table, arguments dropped."""
+    names = set()
+    for cell in COMMAND_ROW.findall(text):
+        words = [w for w in cell.split() if not w.startswith(("<", "["))]
+        names.add(" ".join(words))
+    return names
+
+
+def _command_table_problems(text: str) -> list[str]:
+    registered = _app_commands(typer.main.get_command(app))
+    listed = _table_commands(text)
+    return [f"{name}: not in the README table" for name in sorted(registered - listed)] + [
+        f"{name}: in the README table but not a command" for name in sorted(listed - registered)
+    ]
+
+
+def test_readme_table_lists_every_command_and_only_those() -> None:
+    assert _command_table_problems(README.read_text(encoding="utf-8")) == []
+
+
+def test_command_table_check_notices_a_missing_command_and_an_extra_one() -> None:
+    text = README.read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| `brg lint`"))
+    assert _command_table_problems(text.replace(row + "\n", "")) == [
+        "lint: not in the README table"
+    ]
+    extra = "| `brg frobnicate <ID>` | Not a command. |\n"
+    assert _command_table_problems(text.replace(row + "\n", row + "\n" + extra)) == [
+        "frobnicate: in the README table but not a command"
+    ]
