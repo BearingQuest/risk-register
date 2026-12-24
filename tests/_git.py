@@ -34,9 +34,13 @@ def environment() -> dict[str, str]:
 
 
 def git(root: Path, *args: str) -> str:
-    """Run a fixture git command in `root`; a failure raises."""
+    """Run a fixture git command in `root`; a failure raises.
+
+    `maintenance.auto=false`: after a commit git can start `maintenance run --auto` detached, and
+    its `objects/maintenance.lock` comes and goes while a test walks `.git`.
+    """
     done = run(
-        ["git", "-c", "commit.gpgsign=false", *args],
+        ["git", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", *args],
         cwd=root,
         env=environment(),
         capture_output=True,

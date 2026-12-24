@@ -35,7 +35,7 @@ fields: ## Regenerate docs/fields.md from the record models
 # Needs a terminal that can open a pseudo-terminal (not the Claude sandbox). Options go in ARGS,
 # for example: make walkthrough ARGS="--keep --only 'Ctrl-C'"
 .PHONY: walkthrough
-walkthrough: ## Play brg init and brg new in a real terminal: PASS or FAIL per scenario
+walkthrough: ## Play brg init, new, edit and renumber in a real terminal: PASS or FAIL per scenario
 	PYTHONPATH=tests uv run python -m walkthrough $(ARGS)
 
 # Not run by `make check` or CI. Each mutant of the file runs alone in its own scratch copy against

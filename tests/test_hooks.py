@@ -64,7 +64,12 @@ class Sandbox:
 
     def git(self, cwd: Path, *args: str) -> str:
         result = run(
-            ["git", *args], cwd=cwd, env=self.env, capture_output=True, text=True, check=True
+            ["git", "-c", "maintenance.auto=false", *args],
+            cwd=cwd,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         return result.stdout.strip()
 

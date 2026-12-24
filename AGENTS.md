@@ -3,7 +3,7 @@
 Bearing Register: an open-source, GRC-as-code risk register (Apache-2.0). A Python
 package, `bearing_register`, with a Typer CLI (`brg`), a pydantic-settings
 configuration module, JSON logging and typed errors. It meets engineering
-baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
+baseline 2.0. Python 3.14, managed with uv. In development; no release yet.
 
 ## Layout
 
@@ -375,7 +375,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
   - `test_claude_settings.py` - `.claude/settings.json` keeps every deny, ask, Read() and Edit()
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and
     `AGENTS.md` keeps the rules the settings depend on
-  - `test_readme.py` - keeps the README images, alt text and lockups intact
+  - `test_readme.py` - keeps the README images, alt text and lockups intact, and the README's
+    command table equal to the commands the Typer app registers (read from the app, both ways)
   - `_proc.py` - the only place the tests start a process, except `walkthrough/ptydriver.py`, which
     starts the program under test in a pseudo-terminal (`pty.fork`, or pipes for its own checks)
   - `walkthrough/` - the terminal walkthrough, a package (one of the two folders under `tests/` with an
