@@ -26,6 +26,7 @@ dev = [
   "pip-audit==2.10.1",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
+  "pytest-xdist==3.9.0",
   "ruff==0.17.7",
   "types-pyyaml==6.0.12.20261216",
 ]
@@ -35,7 +36,10 @@ dev = [
 exclude-newer = "7 days"
 
 [tool.pytest.ini_options]
-markers = ["walkthrough: plays brg in a real pseudo-terminal; skipped where none can be opened"]
+markers = ["walkthrough: plays brg in a real pseudo-terminal (or checks the runner that does); runs in the serial part of make check; the pty cases are skipped where none can be opened"]
+# A pty test run inside an xdist worker (multi-threaded) can deadlock in the forked child: if one
+# leaves the serial part, this fails it. Only this message, not every DeprecationWarning.
+filterwarnings = ["error:This process is multi-threaded, use of forkpty\\(\\) may lead to deadlocks:DeprecationWarning"]
 testpaths = ["tests"]
 pythonpath = ["tests"]
 addopts = "--cov=bearing_register --cov-report=term-missing --cov-fail-under=85"

@@ -8,11 +8,17 @@ SHELL := /bin/bash
 help: ## List the targets
 	@grep -E '^[a-z0-9]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-12s %s\n", $$1, $$2 }'
 
-check: ## Ruff lint, ruff format check, mypy, then pytest with the coverage floor
+# The two pytest calls select exact complements (`-m "not walkthrough"` and `-m walkthrough`), so
+# every test runs once. The first runs in parallel with the coverage floor; `-n` is here and not in
+# `addopts` so a single test file run by hand, and every pytest a test or the mutation harness
+# starts, stays one process. The second plays brg in a real terminal, one scenario at a time (they
+# time it and share a workspace), and needs no coverage: the child `brg` processes are not measured.
+check: ## Ruff lint, ruff format check, mypy, pytest in parallel with the coverage floor, then the walkthrough
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run mypy
-	uv run pytest
+	uv run pytest -n auto -m "not walkthrough"
+	uv run pytest -m walkthrough --no-cov
 
 # The same commands as the pip-audit job in .github/workflows/ci.yml;
 # tests/test_hooks.py fails if the two drift apart.

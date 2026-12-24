@@ -70,3 +70,25 @@ def test_project_identity_licence_and_script() -> None:
 def test_exact_pins() -> None:
     pins = PYPROJECT["project"]["dependencies"] + PYPROJECT["dependency-groups"]["dev"]
     assert all("==" in pin for pin in pins)
+
+
+def test_only_the_forkpty_warning_is_an_error() -> None:
+    """A pty test in a multi-threaded xdist worker can deadlock in the forked child, so that one
+    warning fails the test; no other DeprecationWarning is touched."""
+    import warnings
+
+    options = PYPROJECT["tool"]["pytest"]["ini_options"]
+    assert len(options["filterwarnings"]) == 1
+    action, message, category = options["filterwarnings"][0].split(":")
+    assert (action, category) == ("error", "DeprecationWarning")
+    forkpty = "This process is multi-threaded, use of forkpty() may lead to deadlocks in the child"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        warnings.filterwarnings(action, message=message, category=DeprecationWarning)
+        try:
+            warnings.warn(forkpty, DeprecationWarning, stacklevel=1)
+        except DeprecationWarning:
+            pass
+        else:
+            raise AssertionError("the forkpty warning is not an error")
+        warnings.warn("another deprecation", DeprecationWarning, stacklevel=1)  # no error

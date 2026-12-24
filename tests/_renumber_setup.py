@@ -12,12 +12,13 @@ from _new_setup import (
     BRANCH,
     ISSUE_FILE,
     RISK_FILE,
+    build_root,
     files,
     go,
     issue_answers,
-    make_root,
     seed_risk,
 )
+from _templates import copy_of, register
 
 from bearing_register.commands.renumber import run
 from bearing_register.lint.baseline import BaselineOptions
@@ -60,14 +61,23 @@ def take_on_main(folder: Path, title: str = MAIN_TITLE) -> None:
     git(folder, "checkout", "--quiet", branch)
 
 
-def collision(tmp_path: Path) -> Path:
-    """HEAD is on a branch with R-0001 and an issue that names it; `main` has another R-0001."""
-    folder = make_root(tmp_path)
+def build_collision(tmp_path: Path) -> Path:
+    """HEAD is on a branch with R-0001 and an issue that names it; `main` has another R-0001. Built
+    the long way."""
+    folder = build_root(tmp_path)
     seed_risk(folder)
     assert go(folder, issue_answers()) == 0
     take_on_main(folder)
     assert git(folder, "branch", "--show-current") == BRANCH
     return folder
+
+
+def collision(tmp_path: Path) -> Path:
+    """`build_collision`'s register, as a copy of one built once (`_templates`)."""
+    return copy_of("collision", tmp_path)
+
+
+register("collision", build_collision, used_by=collision)
 
 
 def read(folder: Path, path: str) -> str:

@@ -4,12 +4,14 @@ the refusals, and the rules that keep the working tree and the code under test s
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
 from _proc import run
 
 from mutation import harness
+from mutation.__main__ import main
 from mutation.harness import CAUGHT, ERROR, SURVIVED, Refused, Report, Target, Verdict
 from mutation.model import Mutant, load_mutants
 
@@ -25,6 +27,10 @@ GREEN = (
 TARGET = Target(FIXTURE, package="tinypkg", suite=GREEN)
 RED_TARGET = Target(FIXTURE, package="tinypkg", suite=(*GREEN, "tests/redcheck.py"))
 TIMEOUT = 3.0
+SLOW = 4.0  # how long tests/checks_slow.py sleeps, past TIMEOUT
+SLOW_TARGET = Target(
+    FIXTURE, package="tinypkg", suite=("tests/checks_double.py", "tests/checks_slow.py")
+)
 
 CAUGHT_ONE = Mutant("caught", SOURCE, "return a + b", "return a - b", ("tests/checks_add.py",))
 SURVIVING = Mutant("survives", SOURCE, "return n * 2", "return n + n", ("tests/checks_double.py",))
@@ -250,3 +256,88 @@ def test_a_failing_test_is_named_from_the_copy_even_when_the_scratch_folder_is_a
     link.symlink_to(real, target_is_directory=True)
     report, _ = run_mutants([CAUGHT_ONE], tmp_path, scratch_parent=link)
     assert verdict(report, "caught").detail == "tests/checks_add.py::test_add"
+
+
+MISSED = Mutant("missed", SOURCE, "return a + b", "return a - b", ("tests/checks_double.py",))
+HANGS_ELSEWHERE = Mutant(
+    "hangs elsewhere", SOURCE, HANGING.old, HANGING.new, ("tests/checks_double.py",)
+)
+
+
+def test_a_whole_suite_longer_than_the_covering_timeout_still_catches_what_only_it_sees(
+    tmp_path: Path,
+) -> None:
+    assert SLOW > TIMEOUT
+    assert f"SLOW_SECONDS = {SLOW:g}" in (FIXTURE / "tests/checks_slow.py").read_text("utf-8")
+    report, _ = run_mutants([MISSED], tmp_path, SLOW_TARGET, suite_timeout=60.0)
+    assert verdict(report, "missed") == Verdict(
+        "missed", CAUGHT, "whole suite: tests/checks_slow.py::test_slow_add"
+    )
+
+
+def test_a_whole_suite_that_times_out_in_a_clean_copy_is_an_error_not_a_survivor(
+    tmp_path: Path,
+) -> None:
+    report, _ = run_mutants([MISSED], tmp_path, SLOW_TARGET, suite_timeout=1.0)
+    assert verdict(report, "missed") == Verdict(
+        "missed", ERROR, "whole-suite baseline timed out after 1s"
+    )
+    assert report.exit_status == 1
+
+
+def test_a_whole_suite_re_run_that_times_out_is_an_error_not_a_catch(tmp_path: Path) -> None:
+    report, _ = run_mutants([HANGS_ELSEWHERE], tmp_path, suite_timeout=3.0)
+    assert verdict(report, "hangs elsewhere") == Verdict(
+        "hangs elsewhere", ERROR, "whole suite: timeout after 3s"
+    )
+    assert report.exit_status == 1
+
+
+def test_covering_runs_get_the_timeout_and_whole_suite_runs_the_suite_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[tuple[str, ...], float]] = []
+
+    def fake(
+        copy: Path, target: Target, args: tuple[str, ...], timeout: float, env: dict[str, str]
+    ) -> harness._Outcome:
+        calls.append((args, timeout))
+        return harness._Outcome(0, "")
+
+    monkeypatch.setattr(harness, "_pytest", fake)
+    run_mutants([SURVIVING], tmp_path, timeout=7.0, suite_timeout=77.0)
+    assert calls == [
+        (("tests/checks_double.py",), 7.0),  # the baseline
+        (("tests/checks_double.py",), 7.0),  # the mutant's covering file
+        (GREEN, 77.0),  # is the suite green
+        (GREEN, 77.0),  # the mutant against the whole suite
+    ]
+
+
+def test_a_child_pytest_never_starts_workers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    commands: list[list[str]] = []
+
+    def fake(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(harness, "run", fake)
+    harness._pytest(tmp_path, TARGET, ("tests/checks_add.py",), 1.0, {})
+    (command,) = commands
+    at = command.index("no:xdist")
+    assert command[at - 1] == "-p"
+    assert "-n" not in command and "--numprocesses" not in command
+
+
+def test_the_suite_timeout_must_be_above_zero(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([str(HERE / "mutants" / "pr17.py"), "--suite-timeout", "0"]) == 2
+    assert "must be above 0" in capsys.readouterr().err
+
+
+def test_the_default_suite_timeout_is_longer_than_the_default_for_covering_files() -> None:
+    """The whole suite takes minutes (336 s on a Mac in December 2026) and a few files seconds;
+    one 300 s limit for both made every re-run report a red baseline."""
+    assert harness.DEFAULT_SUITE_TIMEOUT >= 1800.0
+    assert harness.DEFAULT_SUITE_TIMEOUT > harness.DEFAULT_TIMEOUT

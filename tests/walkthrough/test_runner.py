@@ -29,6 +29,10 @@ from walkthrough.scenarios import (
     text,
 )
 
+# The pty cases fork a child (`pty.fork`), which is unsafe in a multi-threaded process such as an
+# xdist worker, so the whole file runs in the serial `-m walkthrough` part of `make check`.
+pytestmark = pytest.mark.walkthrough
+
 _WHY = can_open_pty()
 SPAWNS = [
     pytest.param(Child.on_pipes, id="pipes"),

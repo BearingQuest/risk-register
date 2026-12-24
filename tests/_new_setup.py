@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from _git import commit, git, init_repo
+from _templates import copy_of, register
 
 from bearing_register.commands.new import run
 from bearing_register.errors import PromptCancelledError
@@ -46,12 +47,20 @@ MENU_RISK, MENU_ISSUE, MENU_FINDING, MENU_NOT_SURE = "1", "2", "3", "4"
 SCANNER = "4"  # the fourth source
 
 
-def make_root(tmp_path: Path) -> Path:
-    """A register committed on `main`, with HEAD on a feature branch."""
+def build_root(tmp_path: Path) -> Path:
+    """A register committed on `main`, with HEAD on a feature branch, built the long way."""
     folder = init_repo(tmp_path / "reg")
     commit(folder, CONFIG, "register")
     git(folder, "checkout", "--quiet", "-b", BRANCH)
     return folder
+
+
+def make_root(tmp_path: Path) -> Path:
+    """`build_root`'s register, as a copy of one built once (`_templates`)."""
+    return copy_of("root", tmp_path)
+
+
+register("root", build_root, used_by=make_root)
 
 
 def files(folder: Path) -> dict[str, str]:

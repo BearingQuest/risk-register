@@ -9,7 +9,8 @@ fast-forwards `main` to it and starts the next branch from there.
 from pathlib import Path
 
 from _git import git
-from _new_setup import RISK_FILE, make_root, seed_risk
+from _new_setup import RISK_FILE, build_root, seed_risk
+from _templates import copy_of, register
 
 from bearing_register.commands.edit import run
 from bearing_register.prompts import ScriptedPrompter
@@ -50,9 +51,10 @@ def land(folder: Path) -> None:
     git(folder, "checkout", "--quiet", "-b", f"feat/edit-{number}")
 
 
-def risk_at(tmp_path: Path, status: str = "identified") -> Path:
-    """A register whose default branch holds R-0001 at `status`, with HEAD on a new branch."""
-    folder = make_root(tmp_path)
+def build_risk_at(tmp_path: Path, status: str = "identified") -> Path:
+    """A register whose default branch holds R-0001 at `status`, with HEAD on a new branch, built
+    the long way."""
+    folder = build_root(tmp_path)
     seed_risk(folder)
     land(folder)
     if status == "identified":
@@ -65,6 +67,34 @@ def risk_at(tmp_path: Path, status: str = "identified") -> Path:
     land(folder)
     assert status == "active"
     return folder
+
+
+def risk_at(tmp_path: Path, status: str = "identified") -> Path:
+    """`build_risk_at`'s register, as a copy of one built once (`_templates`)."""
+    return copy_of(f"risk-{status}", tmp_path)
+
+
+def _identified(holder: Path) -> Path:
+    return build_risk_at(holder)
+
+
+def _assessing(holder: Path) -> Path:
+    folder = copy_of("risk-identified", holder)
+    assert edit(folder, RISK_ID, [NEXT, "3"]) == 0  # assessing, identity-and-access
+    land(folder)
+    return folder
+
+
+def _active(holder: Path) -> Path:
+    folder = copy_of("risk-assessing", holder)
+    assert edit(folder, RISK_ID, TO_ACTIVE) == 0
+    land(folder)
+    return folder
+
+
+register("risk-identified", _identified, used_by=risk_at)
+register("risk-assessing", _assessing, used_by=risk_at)
+register("risk-active", _active, used_by=risk_at)
 
 
 def read(folder: Path, path: str = RISK_PATH) -> str:
