@@ -1,9 +1,11 @@
 import logging
 import sys
+import tempfile
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
+import _templates
 import pytest
 from _git import with_default_branch
 
@@ -15,6 +17,34 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="rewrite tests/golden/lint/*.txt from the current lint output, then review the diff",
     )
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Build, once in this process (so once per xdist worker), the registers the selected tests
+    copy (`tests/_templates.py`). Collection is over and no test has started, so nothing a test
+    patches or sets can reach one; a run that selects no test using them builds nothing."""
+    if session.config.option.collectonly:
+        return
+    modules = {m for item in session.items if (m := getattr(item, "module", None)) is not None}
+    names = _templates.needed_by(modules)
+    if names:
+        templates = _templates.Templates(
+            Path(tempfile.mkdtemp(prefix="brg-templates-")), _templates.REGISTRY
+        )
+        _templates.install(templates)
+        templates.build(names)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def templates_are_untouched() -> Generator[None]:
+    """At the end of the session no register template differs from what was built, and the store
+    is removed."""
+    yield
+    templates = _templates.install(None)
+    if templates is not None:
+        changed = templates.untouched()
+        templates.discard()
+        assert not changed, f"a test changed the register template(s) {changed}"
 
 
 @pytest.fixture

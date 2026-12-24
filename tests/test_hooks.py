@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -221,6 +223,19 @@ def test_makefile_check_and_hooks_recipes() -> None:
         "uv run ruff check .",
         "uv run ruff format --check .",
         "uv run mypy",
-        "uv run pytest",
+        'uv run pytest -n auto -m "not walkthrough"',
+        "uv run pytest -m walkthrough --no-cov",
     ]
     assert recipe("hooks") == ["git config core.hooksPath .githooks"]
+
+
+def test_makefile_check_runs_every_test_exactly_once() -> None:
+    """The two pytest calls select complements, so no test is run twice or left out: a marker
+    expression and its negation, workers only on the first (`-n` stays out of `addopts`, so a child
+    pytest never starts workers), and no coverage on the second."""
+    parallel, serial = [line for line in recipe("check") if line.startswith("uv run pytest")]
+    assert shlex.split(parallel) == ["uv", "run", "pytest", "-n", "auto", "-m", "not walkthrough"]
+    assert shlex.split(serial) == ["uv", "run", "pytest", "-m", "walkthrough", "--no-cov"]
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    addopts = pyproject["tool"]["pytest"]["ini_options"]["addopts"].split()
+    assert "-n" not in addopts and not any(a.startswith("--numprocesses") for a in addopts)

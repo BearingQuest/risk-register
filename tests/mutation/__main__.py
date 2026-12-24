@@ -11,7 +11,14 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from mutation.harness import DEFAULT_TIMEOUT, Refused, Target, default_workers, execute
+from mutation.harness import (
+    DEFAULT_SUITE_TIMEOUT,
+    DEFAULT_TIMEOUT,
+    Refused,
+    Target,
+    default_workers,
+    execute,
+)
 from mutation.model import load_mutants
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +45,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT,
-        help=f"seconds per pytest run; a timeout is caught (default {DEFAULT_TIMEOUT:g})",
+        help="seconds per run of covering files; a timeout is caught "
+        f"(default {DEFAULT_TIMEOUT:g})",
+    )
+    parser.add_argument(
+        "--suite-timeout",
+        type=float,
+        default=DEFAULT_SUITE_TIMEOUT,
+        help="seconds per whole-suite run; a timeout is an error, not a catch "
+        f"(default {DEFAULT_SUITE_TIMEOUT:g})",
     )
     parser.add_argument(
         "--workers",
@@ -47,12 +62,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="mutants run at once (default: CPUs - 1)",
     )
     args = parser.parse_args(argv)
-    if args.timeout <= 0 or args.workers < 1:
-        return _refuse(["--timeout must be above 0 and --workers at least 1"])
+    if args.timeout <= 0 or args.suite_timeout <= 0 or args.workers < 1:
+        return _refuse(["--timeout and --suite-timeout must be above 0 and --workers at least 1"])
     try:
         mutants = load_mutants(args.mutants)
         report = execute(
-            mutants, Target(ROOT), timeout=args.timeout, workers=args.workers, say=_say
+            mutants,
+            Target(ROOT),
+            timeout=args.timeout,
+            suite_timeout=args.suite_timeout,
+            workers=args.workers,
+            say=_say,
         )
     except ValueError as problem:
         return _refuse([str(problem)])

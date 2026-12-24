@@ -295,6 +295,13 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     for the tests that set a register up through it (`test_init.py`, `test_new.py`)
   - `_emitted.py` - `forge_emitted_for_tests`: an `Emitted` that `emit` did not make, for tests of
     the writers only
+  - `_templates.py`, `test_templates.py` - the registers `make_root`, `risk_at` and `collision`
+    return: each is built the long way once per pytest process (so once per xdist worker), when
+    collection finishes, and every test gets its own copy in its `tmp_path`; `build_root`,
+    `build_risk_at` and `build_collision` are the long way. A test never sees another's changes (the
+    only way to a template is `copy_of`; a digest of each is checked when the session ends; no hard
+    links; no `git clone`, which would add a remote); `test_templates.py` compares each copy with a
+    register built the long way and checks the digest check notices a change
   - `test_licensing.py`, `test_notice.py` - R85 (no SOC 2, PCI, CIS or ISO content in shipped data)
     and the NOTICE contents
   - `test_git.py`, `test_baseline.py`, `test_lint_baseline.py` - `git.py` (an argv recorder: every
@@ -310,7 +317,8 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     threshold, the allow-list, a failed read, no title or content in any output or log)
   - `_git.py` - builds real repositories in a `tmp_path` with a fixed author, date and branch name
     and no global or system config; the only place a test commits
-  - `test_hooks.py` - the pre-push hook and the Makefile recipes
+  - `test_hooks.py` - the pre-push hook and the Makefile recipes (the two pytest calls of `check`
+    select complements, so every test runs once, and `-n` is not in `addopts`)
   - `test_workflows.py` - `ci.yml` and `autofix-notice.yml`, and that the zizmor step and the local
     command both name the workflow template
   - `test_generated_workflow.py` - R70, R101 and R103 on the workflow `brg init` writes, parsed: the
@@ -384,37 +392,47 @@ baseline 2.0. Python 3.14, managed with uv. Planning stage; not yet usable.
     the others; if it fails they are "not run") and checks the result; `__main__.py` is
     `python -m walkthrough` (`--list`, `--only`, `--keep`, `--transcript PATH`). Test files:
     `test_walkthrough.py` (one test per scenario, marked `walkthrough`; skipped with a reason where
-    no pseudo-terminal can be opened, such as the sandbox) and `test_runner.py` (the runner's own
-    checks: a wrong expected line fails, a step that never appears times out, a crash fails with the
+    no pseudo-terminal can be opened, such as the sandbox) and `test_runner.py` (marked `walkthrough` as a
+    whole file, so it runs in the serial part of `make check`: its pty cases fork, which is unsafe
+    in a multi-threaded xdist worker, and `filterwarnings` turns that one `forkpty()` warning into
+    an error; the runner's own checks: a wrong expected line fails, a step that never appears times out, a crash fails with the
     transcript kept, a secret is never recorded; each on pipes, which the sandbox runs, and in a
     pseudo-terminal). Unix only: where there is no `pty`, `make walkthrough` says so and exits 2
   - `mutation/` - the mutation harness, a package beside `walkthrough/` (so its test imports as
     `mutation.test_harness`); standard library only, every process through `_proc.py`. `model.py`
     (`Mutant`: name, source file, the exact text to replace, the replacement, the covering test
     files; `load_mutants` reads a file's `MUTANTS` list), `harness.py` (the rules below, in code) and
-    `__main__.py` (`python -m mutation FILE`, `--timeout`, `--workers`). The rules: every `old` text
+    `__main__.py` (`python -m mutation FILE`, `--timeout`, `--suite-timeout`, `--workers`). The rules: every `old` text
     occurs exactly once in its file, and any other count, a missing file or a repeated name refuses
     the run before any mutant starts (exit 2); a baseline run of all covering files in a clean
     scratch copy must pass; each mutant runs alone in its own scratch copy (the working tree minus
     `.git`, `.venv` and caches) with `PYTHONPATH` at the copy, `<package>.__file__` checked to be
-    under it, a built environment (no `COV_CORE_*`), and `pytest -x --no-cov -q`, on CPUs minus one
-    workers; a failing test or a timeout is CAUGHT, "no tests selected" is SURVIVED, a pass is re-run
-    once against the whole suite (SURVIVED only if that passes too, and only if the whole suite
-    passes in a clean copy), a mutant that stops pytest collecting is an ERROR; `git status
+    under it, a built environment (no `COV_CORE_*`), and `pytest -x --no-cov -q -p no:xdist`, on CPUs
+    minus one workers; a failing test or a timeout of the covering files is CAUGHT, "no tests
+    selected" is SURVIVED, a pass is re-run once against the whole suite (SURVIVED only if that
+    passes too, and only if the whole suite passes in a clean copy); the whole-suite runs have their
+    own timeout (`--suite-timeout`, 1,800 s by default; `--timeout` is 300 s) and one that times out
+    is an ERROR, never a catch; a mutant that stops pytest collecting is an ERROR; `git status
     --porcelain` must be the same before and after; the copies are removed at the end; one line per
     mutant, a total and the times; exit 0 only if none survived or errored. `mutants/prNN.py` holds
     one PR's list (`pr16.py` is PR 16's 27, `pr17.py` is PR 17's). `fixture/` is a tiny package (its test files are named
     `checks_*.py` so the main run does not collect them) and `test_harness.py` is the self-test: a
     caught mutant, a survivor, a text not found (refused), a hang (timeout is caught), no tests
-    selected (survived), and the rules around them. It runs in `make check`; `make mutate` does not
+    selected (survived), the whole suite caught past its covering files, a whole-suite timeout (an
+    error), the timeout each run gets, and the rules around them. It runs in `make check`; `make
+    mutate` does not
   - `conftest.py` - `--update-golden`; an autouse fixture that gives every test the `bearing_register`
     logger (handlers, level, propagate) as it found it; and a `pytest_runtest_call` hook that fails a
     test during which any logging handler failed (`Handler.handleError` is called), reporting only the
-    exception's type
+    exception's type; and `pytest_collection_finish`, which builds the register templates below
+    for the selected tests (nothing is built for a run that selects none), with a session fixture
+    that fails the session if a template changed
   - `_canary.py` - `TOKEN` and `never_shown(value, *texts)`: what a "never echoed" test uses (see Rules)
   - `test_logging_guard.py`, `_guard_probe.py` - the guard, run on two probe cases in a `pytest`
     subprocess (the underscore name keeps the probe out of a plain run)
-- `Makefile` - `make check` (ruff, mypy, pytest with the coverage floor), `make audit`
+- `Makefile` - `make check` (ruff, mypy, then pytest twice: `-n auto -m "not walkthrough"` with the
+  coverage floor, and `-m walkthrough --no-cov` one scenario at a time; `-n` is here, not in
+  `addopts`, so a single test file run by hand stays one process), `make audit`
   (pip-audit, as in CI), `make hooks` (installs `.githooks/`), `make fields` (regenerates
   `docs/fields.md`), `make walkthrough` (plays the interactive scenarios in a real terminal; run
   it in a Mac or Linux terminal, not the sandbox), `make mutate MUTANTS=tests/mutation/mutants/prNN.py`
@@ -468,7 +486,11 @@ the version CI pins:
 
 ## Rules
 
-- Run `make check` before opening any PR.
+- While building, run only the tests that cover the changed files. Run the full `make check` and
+  the PR's full `make mutate MUTANTS=tests/mutation/mutants/prNN.py` once, before the first commit.
+  For later fixes on the same PR, run `uv run ruff check .`, `uv run ruff format --check .`,
+  `uv run mypy` and the affected tests, plus any new mutant alone, and rely on the required `check`
+  job for the full run.
 - Work on a branch. Never push to `main` and never merge.
 - All register file I/O goes through `registerfs.py`.
 - brg writes record and config files only through `yamlio/emitter.py`.

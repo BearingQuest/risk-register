@@ -6,10 +6,13 @@ The rules (enforced here, not left to the caller):
   file, and its source and test files exist inside the root. Any problem refuses the whole run.
 - A baseline run of every covering file in a clean scratch copy must pass first.
 - Each mutant gets its own scratch copy with PYTHONPATH pointing at it; the package's `__file__`
-  must be under the copy. pytest runs with `-x --no-cov -q`.
-- A failing test is CAUGHT; a timeout is CAUGHT; "no tests selected" is SURVIVED; a mutant that gets
-  past its covering files is run once more against the whole suite before it counts as SURVIVED. A
-  mutant that stops pytest collecting (or never ran) is an ERROR, which is neither.
+  must be under the copy. pytest runs with `-x --no-cov -q -p no:xdist` (one process: the mutants
+  already run side by side).
+- A failing test is CAUGHT; a timeout of a covering-file run is CAUGHT; "no tests selected" is
+  SURVIVED; a mutant that gets past its covering files is run once more against the whole suite
+  before it counts as SURVIVED. A mutant that stops pytest collecting (or never ran) is an ERROR,
+  which is neither, and so is a whole-suite run that times out: the suite has its own, longer
+  timeout, and running out of it says nothing about the mutant.
 - The working tree is never written: `git status --porcelain` must be the same before and after,
   and the scratch copies are removed at the end.
 """
@@ -37,7 +40,14 @@ CAUGHT = "CAUGHT"
 SURVIVED = "SURVIVED"
 ERROR = "ERROR"
 
+SUITE_GREEN = "green"
+SUITE_RED = "red"
+SUITE_TIMED_OUT = "timed out"
+
 DEFAULT_TIMEOUT = 300.0
+# The whole suite takes longer than a few covering files (5.6 minutes on a Mac in December 2026),
+# so its two runs (is it green, and the re-run of a mutant) have a timeout of their own.
+DEFAULT_SUITE_TIMEOUT = 1800.0
 
 PYTEST_OK = 0
 PYTEST_FAILED = 1
@@ -192,7 +202,7 @@ def _pytest(
 ) -> _Outcome:
     command = [
         sys.executable, "-m", "pytest", "-x", "--no-cov", "-q", "-p", "no:cacheprovider",
-        f"--rootdir={copy}", *args,
+        "-p", "no:xdist", f"--rootdir={copy}", *args,
     ]  # fmt: skip
     try:
         done = run(command, cwd=copy, env=env, capture_output=True, text=True, timeout=timeout)
@@ -203,12 +213,13 @@ def _pytest(
 
 
 class _Run:
-    def __init__(self, target: Target, timeout: float, scratch: Path) -> None:
+    def __init__(self, target: Target, timeout: float, suite_timeout: float, scratch: Path) -> None:
         self.target = target
         self.timeout = timeout
+        self.suite_timeout = suite_timeout
         self.scratch = scratch
         self._suite_lock = threading.Lock()
-        self._suite_green: bool | None = None
+        self._suite_state: str | None = None  # a SUITE_* value, once the suite has been run
 
     def _copy(self, name: str) -> Path:
         copy = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.scratch)) / "tree"
@@ -235,18 +246,22 @@ class _Run:
             }.get(outcome.code, f"pytest exited {outcome.code}")
             raise Refused([f"the baseline run of the covering files did not pass: {why}"])
 
-    def _suite_is_green(self) -> bool:
-        """Does the whole suite pass in a clean copy? Run once, the first time a re-run needs it."""
+    def _suite_state_of_a_clean_copy(self) -> str:
+        """Whether the whole suite passes in a clean copy (a SUITE_* value). Run once, the first
+        time a re-run needs it."""
         with self._suite_lock:
-            if self._suite_green is None:
+            if self._suite_state is None:
                 copy = self._copy("suite")
                 try:
                     env = _environment(copy, self.target)
-                    outcome = _pytest(copy, self.target, self.target.suite, self.timeout, env)
+                    outcome = _pytest(copy, self.target, self.target.suite, self.suite_timeout, env)
                 finally:
                     self._discard(copy)
-                self._suite_green = outcome.code == PYTEST_OK
-            return self._suite_green
+                if outcome.code is None:
+                    self._suite_state = SUITE_TIMED_OUT
+                else:
+                    self._suite_state = SUITE_GREEN if outcome.code == PYTEST_OK else SUITE_RED
+            return self._suite_state
 
     def judge(self, mutant: Mutant) -> Verdict:
         try:
@@ -275,11 +290,20 @@ class _Run:
                 return Verdict(mutant.name, SURVIVED, "no tests selected")
             if outcome.code != PYTEST_OK:
                 return Verdict(mutant.name, ERROR, f"pytest exited {outcome.code}")
-            if not self._suite_is_green():
+            state = self._suite_state_of_a_clean_copy()
+            if state == SUITE_TIMED_OUT:
+                return Verdict(
+                    mutant.name,
+                    ERROR,
+                    f"whole-suite baseline timed out after {self.suite_timeout:g}s",
+                )
+            if state == SUITE_RED:
                 return Verdict(mutant.name, SURVIVED, "whole-suite baseline red, no re-run")
-            outcome = _pytest(copy, self.target, self.target.suite, self.timeout, env)
+            outcome = _pytest(copy, self.target, self.target.suite, self.suite_timeout, env)
             if outcome.code is None:
-                return Verdict(mutant.name, CAUGHT, f"whole suite: timeout after {self.timeout:g}s")
+                return Verdict(
+                    mutant.name, ERROR, f"whole suite: timeout after {self.suite_timeout:g}s"
+                )
             if outcome.code == PYTEST_FAILED:
                 return Verdict(mutant.name, CAUGHT, f"whole suite: {outcome.first_failure}")
             if outcome.code == PYTEST_OK:
@@ -294,6 +318,7 @@ def execute(
     target: Target,
     *,
     timeout: float = DEFAULT_TIMEOUT,
+    suite_timeout: float = DEFAULT_SUITE_TIMEOUT,
     workers: int | None = None,
     say: Callable[[str], None] = lambda line: None,
     scratch_parent: Path | None = None,
@@ -311,7 +336,7 @@ def execute(
     # resolved: pytest names a test by its path from the rootdir, which goes wrong through a symlink
     scratch = Path(tempfile.mkdtemp(prefix="brg-mutation-", dir=scratch_parent)).resolve()
     try:
-        runner = _Run(target, timeout, scratch)
+        runner = _Run(target, timeout, suite_timeout, scratch)
         runner.baseline(mutants)
         baseline_seconds = time.monotonic() - started
         verdicts: list[Verdict] = []

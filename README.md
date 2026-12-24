@@ -52,7 +52,7 @@ never include secrets or free text from users.
 
 ```console
 $ make help    # list the targets
-$ make check   # ruff lint, ruff format check, mypy (strict), pytest with an 85% coverage floor
+$ make check   # ruff lint, ruff format check, mypy (strict), pytest in parallel with an 85% coverage floor, then the walkthrough
 $ make audit   # pip-audit every package locked in uv.lock, as CI does
 $ make hooks   # use .githooks/pre-push, which runs gitleaks on the commits being pushed
 $ make walkthrough   # play brg init and brg new in a real terminal; PASS or FAIL per scenario
