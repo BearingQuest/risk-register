@@ -8,12 +8,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from bearing_register.errors import ConfigError
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+DEFAULT_LOG_LEVEL: LogLevel = "CRITICAL"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="BRG_", extra="ignore", frozen=True)
 
-    log_level: LogLevel = "INFO"
+    log_level: LogLevel = DEFAULT_LOG_LEVEL
     # Where `git.py` looks for git. The alias skips the BRG_ prefix: this is the PATH variable.
     path: str = Field(default="/usr/bin:/bin", validation_alias="PATH")
 

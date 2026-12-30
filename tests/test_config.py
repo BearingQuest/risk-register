@@ -10,7 +10,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_defaults() -> None:
-    assert load_settings().log_level == "INFO"
+    assert load_settings().log_level == "CRITICAL"
 
 
 def test_environment_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -20,7 +20,7 @@ def test_environment_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_only_the_brg_prefix_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
-    assert load_settings().log_level == "INFO"
+    assert load_settings().log_level == "CRITICAL"
 
 
 @pytest.mark.parametrize("value", ["TRACE", "info", ""])

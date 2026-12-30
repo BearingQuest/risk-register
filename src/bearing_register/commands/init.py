@@ -61,6 +61,12 @@ _BAD_USERS = (
 )
 _BAD_EDGES = "The edges must be dollar amounts above 0 that rise: medium, then high, then critical."
 _BAD_BRANCH = "Write a branch name such as main or release/2026.1."
+FIRST_ROLE_QUESTION = "Which role owns risks in this register?"
+LATER_ROLE_QUESTION = "Which other role owns risks? Choose Done when the list is complete."
+GOVERNANCE_QUESTION = (
+    "Which role is the governance role? It approves changes to roles, appetite and mode, "
+    "and the High and Critical tiers."
+)
 _WORKFLOW = SCAFFOLD_FILES[0]
 _START = ("Start empty", "Copy the Lantern Bay sample")
 
@@ -153,7 +159,8 @@ def _ask_roles(ask: Prompter) -> list[str]:
         options = [labels[slug] for slug in offered] + ["Add your own"]
         if chosen:
             options.append("Done")
-        index = ask.choice("Which role owns risks in this register?", options)
+        question = LATER_ROLE_QUESTION if chosen else FIRST_ROLE_QUESTION
+        index = ask.choice(question, options)
         if chosen and index == len(options) - 1:
             break
         if index < len(offered):
@@ -190,11 +197,7 @@ def _ask_members(ask: Prompter, role: str) -> tuple[str, ...]:
 def _ask_governance(ask: Prompter, roles: Sequence[str]) -> str:
     if len(roles) == 1:
         return roles[0]
-    index = ask.choice(
-        "Which role approves changes to roles, appetite and mode, and to the High and Critical "
-        "tiers?",
-        roles,
-    )
+    index = ask.choice(GOVERNANCE_QUESTION, roles)
     return roles[index]
 
 
