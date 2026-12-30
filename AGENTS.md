@@ -371,6 +371,10 @@ baseline 2.0. Python 3.14, managed with uv. In development; no release yet.
     too long answer refused and never echoed, cancellation); and R24: no string constant in `src/`
     says "why" or "5-Whys" (docstrings aside), with the exempt files (`lint/`, `commands/explain.py`,
     `schema/`) named and kept from prompting
+  - `test_quiet_logs.py` - the default log level (R3): a refused command prints its message and
+    nothing else on stderr, `BRG_LOG_LEVEL=ERROR` adds one JSON `command_failed` line, and an invalid
+    level prints only `invalid configuration: log_level`, run as a real process (`-I`, with the
+    package's path passed in) so no earlier test has configured the logger
   - `test_project_config.py` - `pyproject.toml` guardrails
   - `test_claude_settings.py` - `.claude/settings.json` keeps every deny, ask, Read() and Edit()
     rule and the sandbox keys, excludes only `gh` from the sandbox, and allows nothing; and

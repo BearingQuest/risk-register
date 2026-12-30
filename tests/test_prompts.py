@@ -297,7 +297,8 @@ def test_ctrl_c_ends_the_command_with_exit_130_and_never_answers_empty(
     assert "cancelled; nothing was written" in result.output
 
 
-def test_a_cancel_logs_only_the_allowed_fields() -> None:
+def test_a_cancel_logs_only_the_allowed_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRG_LOG_LEVEL", "ERROR")
     result = CliRunner().invoke(app_asking("A", answers=[]), input="")
     entries = [json.loads(line) for line in result.output.splitlines() if line.startswith("{")]
     (entry,) = entries

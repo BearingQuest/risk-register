@@ -150,6 +150,7 @@ START = choice(
     "  2. Copy the Lantern Bay sample",
 )
 ROLE_QUESTION = "Which role owns risks in this register?"
+LATER_ROLE_QUESTION = "Which other role owns risks? Choose Done when the list is complete."
 REGISTER_FILES = (
     "bearing.yaml",
     "roles.yaml",
@@ -168,13 +169,13 @@ INIT_FULL = Run(
     (
         START,
         choice(ROLE_QUESTION, "1", "  1. Security", "  9. Risk Committee", "  10. Add your own"),
-        choice(ROLE_QUESTION, "4", "  1. IT Operations", "  4. Finance", "  9. Add your own"),
-        choice(ROLE_QUESTION, "9", "  8. Add your own", "  9. Done"),
+        choice(LATER_ROLE_QUESTION, "4", "  1. IT Operations", "  4. Finance", "  9. Add your own"),
+        choice(LATER_ROLE_QUESTION, "9", "  8. Add your own", "  9. Done"),
         text("GitHub usernames of the security role, separated by commas", "alice-dev, bob"),
         text("GitHub usernames of the finance role, separated by commas", "carol"),
         choice(
-            "Which role approves changes to roles, appetite and mode, and to the High and "
-            "Critical tiers?",
+            "Which role is the governance role? It approves changes to roles, appetite and "
+            "mode, and the High and Critical tiers.",
             "1",
             "  1. security",
             "  2. finance",

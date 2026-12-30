@@ -20,7 +20,14 @@ from bearing_register import __version__
 from bearing_register import git as git_module
 from bearing_register.cli import app
 from bearing_register.commands import init as init_command
-from bearing_register.commands.init import MAX_MEMBERS, MAX_ROLES, run
+from bearing_register.commands.init import (
+    FIRST_ROLE_QUESTION,
+    GOVERNANCE_QUESTION,
+    LATER_ROLE_QUESTION,
+    MAX_MEMBERS,
+    MAX_ROLES,
+    run,
+)
 from bearing_register.core.roles import SAMPLE_ROLES
 from bearing_register.errors import (
     InitChangedError,
@@ -209,16 +216,25 @@ def test_the_governance_question_is_asked_only_when_there_are_two_roles_or_more(
     assert "approves changes to roles" in capsys.readouterr().out
 
 
+def test_the_governance_question_names_the_governance_role(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(root, None, ScriptedPrompter(script(["security", "finance"])))
+    assert GOVERNANCE_QUESTION in capsys.readouterr().out
+    assert GOVERNANCE_QUESTION.startswith("Which role is the governance role?")
+
+
 def test_roles_come_from_the_list_or_are_typed_and_the_list_shrinks_as_they_are_chosen(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run(root, None, ScriptedPrompter(script(["security", "own:legal-ops", "hr"])))
     out = capsys.readouterr().out
-    assert out.count("Which role owns risks") == 4  # three picks, then "Done"
+    assert out.count(FIRST_ROLE_QUESTION) == 1
+    assert out.count(LATER_ROLE_QUESTION) == 3  # two more picks, then "Done"
     assert "Done" in out
-    first = out.split("Which role owns risks")[1]
+    first = out.split(FIRST_ROLE_QUESTION)[1].split(LATER_ROLE_QUESTION)[0]
     assert "Security" in first and "Add your own" in first and "Done" not in first
-    assert "Security" not in out.split("Which role owns risks")[2]
+    assert "Security" not in out.split(LATER_ROLE_QUESTION)[1]
     assert list(model(RolesConfig, root, "roles.yaml").roles) == ["security", "legal-ops", "hr"]
 
 
@@ -866,6 +882,7 @@ def test_the_command_is_listed_in_the_help() -> None:
 def test_the_logged_failure_carries_only_the_command_the_code_and_the_type(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("BRG_LOG_LEVEL", "ERROR")
     (root / "roles.yaml").write_text("mine\n")
     patch_terminal(monkeypatch, script())
     result = runner.invoke(app, ["init", "--root", str(root)])

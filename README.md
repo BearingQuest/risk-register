@@ -86,10 +86,11 @@ error that names the setting, not its value.
 
 | Variable | Default | Allowed values |
 | --- | --- | --- |
-| `BRG_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `BRG_LOG_LEVEL` | `CRITICAL` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
 
 Logs are JSON, one object per line, on stderr, each with a request ID. They
-never include secrets or free text from users.
+never include secrets or free text from users. brg shows no log lines unless the
+variable is set to a lower level; `ERROR` adds one JSON line when a command fails.
 
 ## Checks
 

@@ -16,7 +16,7 @@ from bearing_register.commands import init as init_command
 from bearing_register.commands import lint as lint_command
 from bearing_register.commands import new as new_command
 from bearing_register.commands import renumber as renumber_command
-from bearing_register.config import load_settings
+from bearing_register.config import DEFAULT_LOG_LEVEL, load_settings
 from bearing_register.errors import BearingRegisterError, PromptCancelledError
 from bearing_register.logging_setup import configure_logging, new_request_id
 
@@ -44,6 +44,9 @@ def _run(command: str, action: Callable[[], int]) -> NoReturn:
     """Run a command's action. A typed error becomes a plain message and the usage-error exit;
     a cancelled prompt exits 130."""
     try:
+        # First at the default level: a bad BRG_LOG_LEVEL makes load_settings() raise, and with
+        # no handler yet Python's last-resort handler would print the failure line.
+        configure_logging(DEFAULT_LOG_LEVEL)
         configure_logging(load_settings().log_level)
         new_request_id()
         status = action()
