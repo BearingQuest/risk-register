@@ -1,9 +1,9 @@
 # Bearing Register: Product Requirements (PRD)
 
-Version 1.0, 15 Nov 2026, approved by Dusten Harrison. Specified and directed by Dusten Harrison; drafted by Claude from Dusten's recorded decisions. History: v0.1 draft 6 Nov 2026; v0.2 6 Nov (FAIR moved into v0.1); v0.3 13 Nov (open questions decided); v0.4 15 Nov (an independent AI review by ChatGPT, whose findings are cited as CG#n, and the decisions it led to); v1.0 15 Nov (approved and committed).
+Version 1.1, 29 Dec 2026, approved by Dusten Harrison. Specified and directed by Dusten Harrison; drafted by Claude from Dusten's recorded decisions. History: v0.1 draft 6 Nov 2026; v0.2 6 Nov (FAIR moved into v0.1); v0.3 13 Nov (open questions decided); v0.4 15 Nov (an independent AI review by ChatGPT, whose findings are cited as CG#n, and the decisions it led to); v1.0 15 Nov (approved and committed); v1.1 29 Dec (owner agreement and linked controls, R107–R111).
 
-- **Source of truth.** This file and `docs/decisions.md` are the source of truth for what Bearing Register does. Changes go through pull requests that update both. Pull requests cite requirement IDs (R1–R106) in the template's Requirements line.
-- **Markers.** Every requirement carries its target version and the date of the decision behind it. **[P]** marks a detail Claude proposed that Dusten approved with this PRD on 15 Nov 2026 rather than by a separate decision; changing one is an ordinary PRD change. "Item N" refers to the maintainer's planning record, which isn't in this repo.
+- **Source of truth.** This file and `docs/decisions.md` are the source of truth for what Bearing Register does. Changes go through pull requests that update both. Pull requests cite requirement IDs (R1–R111) in the template's Requirements line.
+- **Markers.** Every requirement carries its target version and the date of the decision behind it. **[P]** marks a detail Claude proposed that Dusten approved with this PRD on 15 Nov 2026 (R107–R111: with v1.1) rather than by a separate decision; changing one is an ordinary PRD change. "Item N" refers to the maintainer's planning record, which isn't in this repo.
 - **Repo.** github.com/BearingQuest/risk-register, moved from github.com/dustenatx/bearing-register in Nov 2026 (repo name only: the product stays Bearing Register, the package `bearing-register`, the CLI `brg`; decided 4 Nov 2026).
 
 ## 1. What it is
@@ -42,8 +42,8 @@ Version scoping beyond what is listed as decided is **[P]**. v0.1 ships as one r
 
 1. **M1 Records:** schemas, IDs, strict loading, `brg init`, `brg new`, `brg edit`, lint (schema, lifecycle, content safety, confidentiality, duplicates, delete guard), `brg explain`, `brg renumber`, `brg evidence hash`.
 2. **M2 Scoring:** appetite config, the qualitative lookup table, the FAIR engine and `brg estimate`, computed-field recomputation, input checks.
-3. **M3 Approvals and governance:** `brg verify-approvals`, tier authority, self-approval block, locked records, acceptance limits and expiry, bulk guard, config-change approval, new-risk review, approval fixtures.
-4. **M4 Outputs:** `brg due`, `brg summary`, `brg site build`, the Lantern Bay sample register, the generated workflow's publishing step, docs.
+3. **M3 Approvals and governance:** `brg verify-approvals`, tier authority, self-approval block, locked records, acceptance limits and expiry, bulk guard, config-change approval, new-risk review, owner agreement and linked controls (R107–R109, R111), approval fixtures.
+4. **M4 Outputs:** `brg due` (with the owner reminders of R110), `brg summary`, `brg site build`, the Lantern Bay sample register, the generated workflow's publishing step, docs.
 
 | Version | Theme | Contents |
 |---|---|---|
@@ -90,6 +90,8 @@ Five answers (29 Oct): title; what could happen, as one sentence following "Beca
 | Treatment actions with action owner and dated milestones | When the response is mitigate | v0.1 |
 | `objective`, `scope`, `assumptions`, `confidence` | Optional | v0.1 |
 | `parent`, `related`, event-driven `triggers` | Optional | v0.1 |
+| `owner_confirmed_on`, on every record with an owner and on treatment actions | Required on risks, filled in by `brg new`; optional elsewhere, where the owner is shown as "proposed" without it (R107) | v0.1 (29 Dec) |
+| On controls: `follows` and `process` (R111) | Optional | v0.1 (29 Dec) |
 | `evidence` list (URL, collected date, description, SHA-256) | Optional | v0.1 |
 | `precedents` list | Optional | v0.1 |
 | `dpia`, `soa` references (links out) | Optional | v0.1 |
@@ -193,14 +195,14 @@ EARS wording: "brg shall …" (always), "When …, brg shall …" (event), "If �
 
 - **R40.** Lint shall enforce each status gate's required fields (section 5.3) and the required sequence, for example an assessment before an acceptance (23 Oct).
 - **R41.** When a pull request changes a record, lint shall require a reason for the change in the pull request template's reason field (23 Oct).
-- **R42.** When a pull request changes the owning role of a risk, brg shall require a review request to the new owner's role (23 Oct).
+- **R42.** When a pull request changes the owning role of a risk, brg shall require a review request to the new owner's role (23 Oct). R109 extends this to every record with an owner.
 - **R43.** When a pull request edits an accepted risk, brg shall require a fresh approval of the authority for that risk's tier (23 Oct).
 - **R44.** When a change edits more than a threshold of records' meaning fields (likelihood, impact, FAIR inputs, tier, owner, status, response, acceptance; sample threshold 10, adopter-set), lint shall require a "Bulk change: why" reason in the pull request, and brg's summary shall list every record changed. If any of those records is High or Critical before or after the change, brg shall also require one approval from a governance role set in config (sample: the CISO) (6 Nov; 13 Nov, OQ4). How records are counted is R102.
 - **R45.** Typo fixes and slug renames shall not count toward the bulk threshold (6 Nov).
 
 ### 7.7 Approvals
 
-- **R46.** `brg verify-approvals` shall run as a required status check on pull requests where the host supports required checks, and shall pass only when every acceptance, tier change, new risk (R99) and config change (R98) in the pull request has the approvals it requires (18 and 23 Oct; 15 Nov). It shall count only approving reviews on the pull request's current head commit from users listed for the required role, as read under R104.
+- **R46.** `brg verify-approvals` shall run as a required status check on pull requests where the host supports required checks, and shall pass only when every acceptance, tier change, new risk (R99), owner confirmation (R108) and config change (R98) in the pull request has the approvals it requires (18 and 23 Oct; 15 Nov). It shall count only approving reviews on the pull request's current head commit from users listed for the required role, as read under R104.
 - **R47.** If the pull request's author is the approving authority, then `brg verify-approvals` shall not count their approval, at every tier (23 Oct).
 - **R48.** A tier change shall need the approval authority of the higher of the two tiers (29 Oct).
 - **R49.** `roles.yaml` shall list each role's members by GitHub username, optionally name a team used only to request reviews, name an `executive` per role, and name the approving roles per tier (15 Nov, CG#6; amends OQ10). The Lantern Bay sample: Low, another member of the owning role; Medium, the owning role plus Security; High, the CISO plus the executive over the owning role; Critical, the Risk Committee (23 Oct).
@@ -216,7 +218,7 @@ EARS wording: "brg shall …" (always), "When …, brg shall …" (event), "If �
 - **R56.** Renewal shall be a new acceptance with a new rationale and a fresh approval at the same tier authority, never an edited date (6 Nov).
 - **R57.** When an acceptance is 30 days from expiry, `brg due` shall open a host issue for the owning role (6 Nov).
 - **R58.** If an acceptance has expired, then brg shall treat the risk as unaccepted and lint shall report error BRG-E214 on the next change, until the risk is renewed or treated. brg shall never change a record's status by itself (6 Nov).
-- **R59.** `brg due` shall open or update one host issue per overdue item (review dates, treatment milestones, flagged root-cause chains, expiring acceptances), labelled for filtering (for example `bearing:overdue`), and shall escalate when an item stays overdue (23 Oct): at 14 days overdue, or on the first day for a Critical item, the issue shall mention the executive over the owning role, once per item, and add the label `bearing:escalated` (13 Nov, OQ6).
+- **R59.** `brg due` shall open or update one host issue per overdue item (review dates, treatment milestones, flagged root-cause chains, expiring acceptances, owners to confirm (R110)), labelled for filtering (for example `bearing:overdue`), and shall escalate when an item stays overdue (23 Oct): at 14 days overdue, or on the first day for a Critical item, the issue shall mention the executive over the owning role, once per item, and add the label `bearing:escalated` (13 Nov, OQ6).
 - **R60.** Review cadence defaults (sample, adopter-set): Critical, continuous monitoring with prompt escalation; High treatment actions, weekly or biweekly; risk-owner review, monthly; risk committee, quarterly plus exceptions; methodology, taxonomy and appetite, annually and after material change (27 Oct).
 - **R61.** `brg due` issues shall carry only an ID, tier, due date and a link, never risk details, so a Slack channel subscribed to them through GitHub's Slack app holds no register content (21–23 Oct).
 - **R62.** If a `brg due` notification step fails, then it shall not fail a required check.
@@ -290,6 +292,16 @@ These apply to Bearing's source repo, following the maintainer's engineering bas
 - **R104.** `brg verify-approvals` shall read `roles.yaml`, `appetite.yaml` and `bearing.yaml` from the default branch, never from the pull request, when deciding who may approve and what a change needs. A user not listed on the default branch shall not count. If the host API can't return the reviews, the check shall fail (15 Nov, CG#1, CG#6).
 - **R105.** Where `mode: demo` is set, the generated workflow shall build the site and publish it to GitHub Pages. In live mode, `brg site build` shall write the site to a local folder with a "Confidential" banner on every page, and the generated workflow shall not publish it (15 Nov, CG#5).
 - **R106.** The docs shall include a cost matrix: Dusten (maintainer) $0; a public register $0; a private register needs GitHub Team, or another host with required checks, for the checks to block merges, otherwise they only detect (15 Nov, CG#22).
+
+### 7.17 Added 29 Dec 2026: owner agreement and linked controls
+
+These cover every record with an owner (risks, issues, findings and controls) and each treatment action. Acceptances have no owner; their approvals are R46–R49.
+
+- **R107.** A record with an owner, and each treatment action, may carry `owner_confirmed_on`, the date a member of the owning role agreed to own it. While it is absent, brg's output, summaries and the website shall show the owner as "proposed". A missing confirmation shall never stop an issue, finding, control or treatment action from being saved or merged (29 Dec). Risks are stricter: a risk shall always have a confirmed owner, so its owner is never shown as "proposed" (29 Dec). `brg new` shall fill in the date on a new risk, the review R99 requires confirms it, and lint shall report an error for a risk without it **[P]**. With R108 and R109, a change of a risk's owner therefore can't merge until the new owner's role agrees **[P]**.
+- **R108.** When a pull request sets or changes `owner_confirmed_on`, `brg verify-approvals` shall require an approving review from a member of the owning role, or that the pull request's author is a member of that role **[P]**. This is agreement to own, not approval of an acceptance, so R47 is unchanged. For a new risk, the review R99 requires (not the author's) is the one that counts. Lint shall report an error if the date is in the future **[P]** (29 Dec).
+- **R109.** When a pull request changes the owner of a record or treatment action, brg shall require a review request to the new owner's role, and lint shall report an error if the earlier `owner_confirmed_on` is kept unchanged **[P]**. The reason for the change is covered by R41 (29 Dec).
+- **R110.** Owners to confirm shall be reminded the way expiring acceptances are (R57, R59), not only shown in a field (29 Dec). `brg due` shall open one host issue for the owning role when an owner is unconfirmed (never a risk, R107), due 14 days after the issue opens **[P]**, and when a confirmation is 30 days from reaching its age limit (adopter-set, sample default 12 months **[P]**), due on the day it reaches it. The overdue label and escalation of R59 apply. The issue shall carry only what R61 allows plus fixed text saying how to agree or propose another role **[P]**, and shall close once the owner is confirmed. Closed and superseded records shall be left out.
+- **R111.** A control may name the controls it `follows` and a `process`: the title of, and an https link to, the document that describes the whole flow (29 Dec). Lint shall report an error for a control that doesn't exist (BRG-E111) or a loop, and shall apply the link rules (R65, R66) to `process`. The website shall show linked controls in order, each with its owner. brg shall record the order only: it shall not run, draw or enforce the process **[P]**.
 
 ## 8. Commands in v0.1
 

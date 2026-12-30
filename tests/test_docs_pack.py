@@ -1,6 +1,7 @@
 """Keeps the approved PRD and the design pack intact.
 
-`docs/PRD.md`, `docs/design.md` and `docs/design/` are committed as approved on 15 Nov 2026.
+`docs/PRD.md` (v1.1, 29 Dec 2026), `docs/design.md` and `docs/design/` (15 Nov 2026) are committed
+as approved.
 These checks fail if a requirement ID is lost or repeated, if a snapshot file changes without
 the hash recorded in `docs/design.md` changing with it, or if a logo gains anything active.
 """
@@ -22,7 +23,7 @@ DESIGN = DOCS / "design"
 LOGOS = DESIGN / "logos"
 SCREENS = DESIGN / "screens"
 
-PRD_LAST_ID = 106
+PRD_LAST_ID = 111
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 TIER_TOKENS = ["tier-low", "tier-medium", "tier-high", "tier-critical"]
 HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -60,9 +61,9 @@ def _prd_requirement_ids() -> list[int]:
     return [int(n) for n in re.findall(r"^- \*\*R(\d+)\.\*\*", text, re.MULTILINE)]
 
 
-def test_prd_says_version_1_0() -> None:
+def test_prd_says_version_1_1() -> None:
     text = (DOCS / "PRD.md").read_text(encoding="utf-8")
-    assert re.search(r"^Version 1\.0\b", text, re.MULTILINE)
+    assert re.search(r"^Version 1\.1\b", text, re.MULTILINE)
 
 
 def test_prd_requirement_ids_are_unique() -> None:
