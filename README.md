@@ -27,7 +27,8 @@
 > this repository, `brg` can set up a register, add, edit and renumber records, and check
 > them. Scoring, approvals and reports aren't built yet, and the workflow that `brg init`
 > writes can't run until the first release. The approved requirements are in
-> [docs/PRD.md](docs/PRD.md) and the design in [docs/design.md](docs/design.md).
+> [docs/PRD.md](docs/PRD.md) and the design in [docs/design.md](docs/design.md). The user
+> manual, with a how-to for each task, is in [docs/manual](docs/manual/README.md).
 
 Requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
 
@@ -48,9 +49,11 @@ $ uv run brg --version
 | `brg explain [code]` | Shows a lint rule, why it exists and a passing and a failing example. `--list` lists every rule. |
 | `brg evidence hash <file>` | Prints a file's SHA-256 in lowercase hex, and nothing else. The file isn't stored. |
 
-`brg new`, `brg edit` and `brg renumber` refuse on the default branch (and on a detached
-HEAD): create a branch first. Run `brg <command> --help` for a command's options. The
-fields of each record type are in [docs/fields.md](docs/fields.md).
+Run `brg <command> --help` for a command's options, or see the [command
+reference](docs/manual/reference/commands.md). Which command to use when, and the rule that
+`brg new`, `brg edit` and `brg renumber` never run on the default branch, are in the [user
+manual](docs/manual/README.md). The fields of each record type are in
+[docs/fields.md](docs/fields.md).
 
 Exit codes: `0` the command finished; `1` `brg lint` found an error (also `brg init` when
 you choose the sample register, which isn't available yet); `2` a usage error or a refusal,
@@ -99,6 +102,7 @@ $ make help    # list the targets
 $ make check   # ruff lint, ruff format check, mypy (strict), pytest in parallel with an 85% coverage floor, then the walkthrough
 $ make audit   # pip-audit every package locked in uv.lock, as CI does
 $ make hooks   # use .githooks/pre-push, which runs gitleaks on the commits being pushed
+$ make manual   # regenerate the manual's command and lint-rule pages from the code
 $ make walkthrough   # play brg init, new, edit and renumber in a real terminal; PASS or FAIL per scenario
 $ make mutate MUTANTS=tests/mutation/mutants/pr16.py   # run each mutant against its tests; CAUGHT or SURVIVED
 ```

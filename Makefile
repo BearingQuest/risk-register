@@ -32,6 +32,12 @@ hooks: ## Use the committed hooks in .githooks (pre-push runs gitleaks)
 fields: ## Regenerate docs/fields.md from the record models
 	uv run python -m bearing_register.schema.fieldref > docs/fields.md
 
+# Writes docs/manual/reference/commands.md and lint-rules.md from the Typer app and the rule
+# registry; tests/test_manual_generated.py fails when either is out of date.
+.PHONY: manual
+manual: ## Regenerate docs/manual/reference from the code
+	PYTHONPATH=tests uv run python -m manualgen
+
 # Needs a terminal that can open a pseudo-terminal (not the Claude sandbox). Options go in ARGS,
 # for example: make walkthrough ARGS="--keep --only 'Ctrl-C'"
 .PHONY: walkthrough
