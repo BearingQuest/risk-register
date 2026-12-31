@@ -1,9 +1,9 @@
 # Bearing Register: Product Requirements (PRD)
 
-Version 1.1, 29 Dec 2026, approved by Dusten Harrison. Specified and directed by Dusten Harrison; drafted by Claude from Dusten's recorded decisions. History: v0.1 draft 6 Nov 2026; v0.2 6 Nov (FAIR moved into v0.1); v0.3 13 Nov (open questions decided); v0.4 15 Nov (an independent AI review by ChatGPT, whose findings are cited as CG#n, and the decisions it led to); v1.0 15 Nov (approved and committed); v1.1 29 Dec (owner agreement and linked controls, R107–R111).
+Version 1.2, 30 Dec 2026, approved by Dusten Harrison. Specified and directed by Dusten Harrison; drafted by Claude from Dusten's recorded decisions. History: v0.1 draft 6 Nov 2026; v0.2 6 Nov (FAIR moved into v0.1); v0.3 13 Nov (open questions decided); v0.4 15 Nov (an independent AI review by ChatGPT, whose findings are cited as CG#n, and the decisions it led to); v1.0 15 Nov (approved and committed); v1.1 29 Dec (owner agreement and linked controls, R107–R111); v1.2 30 Dec (user manual, R112–R116).
 
-- **Source of truth.** This file and `docs/decisions.md` are the source of truth for what Bearing Register does. Changes go through pull requests that update both. Pull requests cite requirement IDs (R1–R111) in the template's Requirements line.
-- **Markers.** Every requirement carries its target version and the date of the decision behind it. **[P]** marks a detail Claude proposed that Dusten approved with this PRD on 15 Nov 2026 (R107–R111: with v1.1) rather than by a separate decision; changing one is an ordinary PRD change. "Item N" refers to the maintainer's planning record, which isn't in this repo.
+- **Source of truth.** This file and `docs/decisions.md` are the source of truth for what Bearing Register does. Changes go through pull requests that update both. Pull requests cite requirement IDs (R1–R116) in the template's Requirements line.
+- **Markers.** Every requirement carries its target version and the date of the decision behind it. **[P]** marks a detail Claude proposed that Dusten approved with this PRD on 15 Nov 2026 (R107–R111: with v1.1; R112–R116: with v1.2) rather than by a separate decision; changing one is an ordinary PRD change. "Item N" refers to the maintainer's planning record, which isn't in this repo.
 - **Repo.** github.com/BearingQuest/risk-register, moved from github.com/dustenatx/bearing-register in Nov 2026 (repo name only: the product stays Bearing Register, the package `bearing-register`, the CLI `brg`; decided 4 Nov 2026).
 
 ## 1. What it is
@@ -44,6 +44,8 @@ Version scoping beyond what is listed as decided is **[P]**. v0.1 ships as one r
 2. **M2 Scoring:** appetite config, the qualitative lookup table, the FAIR engine and `brg estimate`, computed-field recomputation, input checks.
 3. **M3 Approvals and governance:** `brg verify-approvals`, tier authority, self-approval block, locked records, acceptance limits and expiry, bulk guard, config-change approval, new-risk review, owner agreement and linked controls (R107–R109, R111), approval fixtures.
 4. **M4 Outputs:** `brg due` (with the owner reminders of R110), `brg summary`, `brg site build`, the Lantern Bay sample register, the generated workflow's publishing step, docs.
+
+The user manual (R112–R116) starts before M2 and grows with each feature pull request.
 
 | Version | Theme | Contents |
 |---|---|---|
@@ -302,6 +304,14 @@ These cover every record with an owner (risks, issues, findings and controls) an
 - **R109.** When a pull request changes the owner of a record or treatment action, brg shall require a review request to the new owner's role, and lint shall report an error if the earlier `owner_confirmed_on` is kept unchanged **[P]**. The reason for the change is covered by R41 (29 Dec).
 - **R110.** Owners to confirm shall be reminded the way expiring acceptances are (R57, R59), not only shown in a field (29 Dec). `brg due` shall open one host issue for the owning role when an owner is unconfirmed (never a risk, R107), due 14 days after the issue opens **[P]**, and when a confirmation is 30 days from reaching its age limit (adopter-set, sample default 12 months **[P]**), due on the day it reaches it. The overdue label and escalation of R59 apply. The issue shall carry only what R61 allows plus fixed text saying how to agree or propose another role **[P]**, and shall close once the owner is confirmed. Closed and superseded records shall be left out.
 - **R111.** A control may name the controls it `follows` and a `process`: the title of, and an https link to, the document that describes the whole flow (29 Dec). Lint shall report an error for a control that doesn't exist (BRG-E111) or a loop, and shall apply the link rules (R65, R66) to `process`. The website shall show linked controls in order, each with its owner. brg shall record the order only: it shall not run, draw or enforce the process **[P]**.
+
+### 7.18 Added 30 Dec 2026: user manual
+
+- **R112.** The repo shall have a user manual in `docs/manual/`, written in Markdown, readable on GitHub and versioned with the code (28 Dec).
+- **R113.** The manual shall have an entry page for each role in section 3 that uses Bearing in v0.1. Each procedure shall be written once, in a how-to page, and linked from the role pages **[P]**.
+- **R114.** The command and lint-rule reference pages shall be generated from the code, and a test shall fail when either is out of date **[P]**.
+- **R115.** `make check` shall fail when the manual has a broken link to a file or heading, a missing image, an image without alt text, or a page that can't be reached from its index (28 Dec: clickable links and images; the reachability check is **[P]**).
+- **R116.** A pull request that changes what a user sees shall update the manual in the same pull request. The manual shall describe only what is built and mark anything else as planned **[P]**.
 
 ## 8. Commands in v0.1
 
