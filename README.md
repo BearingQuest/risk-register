@@ -17,20 +17,22 @@
 <p align="center">
   <a href="https://github.com/BearingQuest/risk-register/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/BearingQuest/risk-register/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/BearingQuest/risk-register"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/BearingQuest/risk-register/badge"></a>
-  <img alt="Status: in development" src="https://img.shields.io/badge/status-in_development-7A4A00">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-7A4A00">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1B365D"></a>
   <img alt="Python 3.14 or newer" src="https://img.shields.io/badge/python-3.14+-1B365D">
 </p>
 
 > [!IMPORTANT]
-> In development: there is no release yet, and it isn't ready for real use. From a clone of
-> this repository, `brg` can set up a register, add, edit and renumber records, and check
-> them. Scoring, approvals and reports aren't built yet, and the workflow that `brg init`
-> writes can't run until the first release. The approved requirements are in
-> [docs/PRD.md](docs/PRD.md) and the design in [docs/design.md](docs/design.md). The user
-> manual, with a how-to for each task, is in [docs/manual](docs/manual/README.md).
+> Alpha: not ready for real use. From a clone of this repository, `brg` can set up a register,
+> add, edit and renumber records, and check them, as the
+> [user manual](docs/manual/README.md) describes. Scoring, approvals, reminders, reports, the
+> website and the sample register are not built yet. The workflow that `brg init` writes
+> installs `brg` from PyPI, so it can only run once that version is on PyPI. The approved
+> requirements are in [docs/PRD.md](docs/PRD.md) and the design in
+> [docs/design.md](docs/design.md).
 
-Requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
+The first alpha is being prepared for PyPI. Until it is published, install from a clone.
+It requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
 
 ```console
 $ uv sync
@@ -105,15 +107,22 @@ $ make hooks   # use .githooks/pre-push, which runs gitleaks on the commits bein
 $ make manual   # regenerate the manual's command and lint-rule pages from the code
 $ make walkthrough   # play brg init, new, edit and renumber in a real terminal; PASS or FAIL per scenario
 $ make mutate MUTANTS=tests/mutation/mutants/pr16.py   # run each mutant against its tests; CAUGHT or SURVIVED
+$ make sbom   # write build/sbom.cdx.json, the runtime dependencies as CycloneDX
+$ make install-check   # build, install the wheel in a clean environment and run brg from it
 ```
 
-CI (`.github/workflows/ci.yml`) runs five jobs on every pull request and every
-push to `main`: `check`, `gitleaks`, `semgrep`, `pip-audit` and `zizmor`.
-`.github/rulesets/main.json` requires all five. The ruleset files are for the
-owner to apply; nothing in this repository applies them.
+CI (`.github/workflows/ci.yml`) runs six jobs on every pull request and every
+push to `main`: `check`, `gitleaks`, `semgrep`, `pip-audit`, `zizmor` and
+`install-check`. `.github/rulesets/main.json` requires the first five.
+`install-check` builds the wheel, installs only the wheel in a clean environment
+and runs `brg` from it (`make install-check`); it isn't required. The ruleset
+files are for the owner to apply; nothing in this repository applies them.
 
-Four more workflows and a Dependabot config run alongside CI; none is a required
-check. `autofix-notice.yml` comments on an open pull request when a push to its branch is
+Six more workflows and a Dependabot config run alongside CI; none is a required
+check. `release.yml` turns a `v*` tag into a draft GitHub release with the wheel,
+the sdist and an SBOM, each with a build-provenance attestation; `pypi.yml` uploads
+a published release's wheel and sdist to PyPI with Trusted Publishing, after the
+maintainer approves; `autofix-notice.yml` comments on an open pull request when a push to its branch is
 an auto-fix commit, `pip-audit-daily.yml` audits `uv.lock` every day, `scorecard.yml` runs OpenSSF
 Scorecard on `main` and weekly, `claude-review.yml` leaves an automated review on each
 non-draft pull request, and `dependabot.yml` proposes weekly updates for `uv` and

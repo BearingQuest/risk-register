@@ -1,9 +1,9 @@
 # Bearing Register: Product Requirements (PRD)
 
-Version 1.2, 30 Dec 2026, approved by Dusten Harrison. Specified and directed by Dusten Harrison; drafted by Claude from Dusten's recorded decisions. History: v0.1 draft 6 Nov 2026; v0.2 6 Nov (FAIR moved into v0.1); v0.3 13 Nov (open questions decided); v0.4 15 Nov (an independent AI review by ChatGPT, whose findings are cited as CG#n, and the decisions it led to); v1.0 15 Nov (approved and committed); v1.1 29 Dec (owner agreement and linked controls, R107–R111); v1.2 30 Dec (user manual, R112–R116).
+Version 1.3, 31 Dec 2026, approved by Dusten Harrison. Specified and directed by Dusten Harrison; drafted by Claude from Dusten's recorded decisions. History: v0.1 draft 6 Nov 2026; v0.2 6 Nov (FAIR moved into v0.1); v0.3 13 Nov (open questions decided); v0.4 15 Nov (an independent AI review by ChatGPT, whose findings are cited as CG#n, and the decisions it led to); v1.0 15 Nov (approved and committed); v1.1 29 Dec (owner agreement and linked controls, R107–R111); v1.2 30 Dec (user manual, R112–R116); v1.3 31 Dec (alpha releases, R117–R118).
 
-- **Source of truth.** This file and `docs/decisions.md` are the source of truth for what Bearing Register does. Changes go through pull requests that update both. Pull requests cite requirement IDs (R1–R116) in the template's Requirements line.
-- **Markers.** Every requirement carries its target version and the date of the decision behind it. **[P]** marks a detail Claude proposed that Dusten approved with this PRD on 15 Nov 2026 (R107–R111: with v1.1; R112–R116: with v1.2) rather than by a separate decision; changing one is an ordinary PRD change. "Item N" refers to the maintainer's planning record, which isn't in this repo.
+- **Source of truth.** This file and `docs/decisions.md` are the source of truth for what Bearing Register does. Changes go through pull requests that update both. Pull requests cite requirement IDs (R1–R118) in the template's Requirements line.
+- **Markers.** Every requirement carries its target version and the date of the decision behind it. **[P]** marks a detail Claude proposed that Dusten approved with this PRD on 15 Nov 2026 (R107–R111: with v1.1; R112–R116: with v1.2; R118: with v1.3) rather than by a separate decision; changing one is an ordinary PRD change. "Item N" refers to the maintainer's planning record, which isn't in this repo.
 - **Repo.** github.com/BearingQuest/risk-register, moved from github.com/dustenatx/bearing-register in Nov 2026 (repo name only: the product stays Bearing Register, the package `bearing-register`, the CLI `brg`; decided 4 Nov 2026).
 
 ## 1. What it is
@@ -38,7 +38,7 @@ Functional roles only; Bearing never manages users (15 Oct). People map to roles
 
 ## 4. Scope by version
 
-Version scoping beyond what is listed as decided is **[P]**. v0.1 ships as one release with every feature decided for it so far (23 Oct), built as many small pull requests in four milestones, each with its tests green before the next starts (15 Nov, CG#21):
+Version scoping beyond what is listed as decided is **[P]**. v0.1 ships as one release with every feature decided for it so far (23 Oct), built as many small pull requests in four milestones, each with its tests green before the next starts (15 Nov, CG#21). Alpha releases of what is already built may be published to PyPI before v0.1 (30 Dec; R117, R118):
 
 1. **M1 Records:** schemas, IDs, strict loading, `brg init`, `brg new`, `brg edit`, lint (schema, lifecycle, content safety, confidentiality, duplicates, delete guard), `brg explain`, `brg renumber`, `brg evidence hash`.
 2. **M2 Scoring:** appetite config, the qualitative lookup table, the FAIR engine and `brg estimate`, computed-field recomputation, input checks.
@@ -313,6 +313,11 @@ These cover every record with an owner (risks, issues, findings and controls) an
 - **R115.** `make check` shall fail when the manual has a broken link to a file or heading, a missing image, an image without alt text, or a page that can't be reached from its index (28 Dec: clickable links and images; the reachability check is **[P]**).
 - **R116.** A pull request that changes what a user sees shall update the manual in the same pull request. The manual shall describe only what is built and mark anything else as planned **[P]**.
 
+### 7.19 Added 31 Dec 2026: alpha releases
+
+- **R117.** Alpha releases of what is already built may be published to PyPI before v0.1. Each shall be labelled alpha and not ready for real use, and shall list what isn't built (30 Dec).
+- **R118.** A release shall be built once, by the release workflow, from a `v*` tag that only the maintainer pushes. Its wheel, sdist and SBOM shall carry build-provenance attestations. PyPI shall receive those same files through Trusted Publishing, after the maintainer approves, with no stored upload token **[P]**.
+
 ## 8. Commands in v0.1
 
 | Command | Purpose |
@@ -392,6 +397,7 @@ Trust boundaries: contributor's machine → Git host; pull request → required 
 | Zombie acceptances | R54–R58 expiry limits, warnings, lint failure | |
 | Supply-chain compromise of Bearing | SHA-pinned actions, locked dependencies, daily pip-audit, Dependabot, SBOM (R91–R93) | A malicious release of a pinned dependency before advisories exist |
 | Private register on a free plan with no required checks | Docs state checks are detective there, not preventive | Merges that skip checks |
+| Someone else registers the package name `bearing-register`, or publishes a tampered build of it | R118: the name is taken by the first upload, through Trusted Publishing with no stored token; one build by the release workflow from a `v*` tag (the ruleset blocks moving or deleting it); wheel, sdist and SBOM carry build-provenance attestations; only the maintainer publishes the draft; the publish workflow verifies both attestations against the release workflow and the tag, uploads those same files and rebuilds nothing; the `pypi` environment waits for the maintainer's approval; the workflow `brg init` writes pins the exact version; PyPI never reuses a file name | Someone registering the name before the first upload (a pending publisher does not reserve it); anyone with write access pushing a `v*` tag (the approval is the stop, the ruleset doesn't restrict creating one); a PyPI or GitHub account takeover; a maintainer who approves without checking the draft; a compromised pinned action; dependencies that float at install time |
 
 ## 13. Open questions (all decided by 13 Nov 2026; kept as the record)
 

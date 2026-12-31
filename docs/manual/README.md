@@ -1,6 +1,6 @@
 # Bearing Register user manual
 
-Bearing Register is an open-source, GRC-as-code risk register. Each risk, issue, finding, control and acceptance is a YAML file in a Git repository, and the `brg` command-line tool checks the register's rules. It is in development and has no release yet: this manual describes what `brg` does today, and nothing that is only planned.
+Bearing Register is an open-source, GRC-as-code risk register. Each risk, issue, finding, control and acceptance is a YAML file in a Git repository, and the `brg` command-line tool checks the register's rules. brg is an alpha and is not ready for real use: this manual describes what `brg` does today, and nothing that is only planned.
 
 The approved requirements are in [docs/PRD.md](../PRD.md). Install and try it out from a clone with the steps in the [README](../../README.md#try-it).
 

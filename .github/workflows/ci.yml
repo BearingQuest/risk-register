@@ -201,3 +201,22 @@ jobs:
       # workflow of this repository, so it is named here and never copied into .github/workflows.
       - name: Audit the workflows
         run: uvx --exclude-newer 2026-11-03 zizmor@1.32.0 .github src/bearing_register/data/templates/bearing.yml
+
+  # Not a required check (main.json lists the other five). A v* tag can't be moved or deleted, so a
+  # packaging fault found after tagging uses up the version; this finds it on the pull request. It
+  # builds the wheel, installs only the wheel in a clean environment and runs brg from it.
+  install-check:
+    name: install-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+      - name: Install Python
+        run: uv python install
+      - name: Build, install the wheel in a clean environment and run brg from it
+        run: make install-check

@@ -748,7 +748,11 @@ def test_the_closing_text_lists_what_is_left_and_says_the_files_go_in_by_pull_re
         "The new files must reach the default branch through a pull request. "
         "brg did not commit or push."
     ) in out
-    assert "runs once v0.1 is published" in out
+    assert (
+        f"installs brg {__version__} from PyPI. It can only run once that version is on PyPI."
+        in out
+    )
+    assert "v0.1 is published" not in out
     for name in (
         "bearing.yaml",
         "roles.yaml",

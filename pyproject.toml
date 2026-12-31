@@ -1,14 +1,26 @@
 [build-system]
-requires = ["uv_build>=0.13.7,<0.15"]
+requires = ["uv_build==0.14.0"]
 build-backend = "uv_build"
 
 [project]
 name = "bearing-register"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "Open-source, GRC-as-code risk register"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-readme = "README.md"
+readme = "docs/pypi.md"
+keywords = ["risk-register", "grc", "grc-as-code", "compliance", "nist-csf", "yaml", "cli"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Security",
+  "Topic :: Utilities",
+]
 requires-python = ">=3.14"
 dependencies = [
   "pydantic==2.14.4",
@@ -16,6 +28,14 @@ dependencies = [
   "pyyaml==6.0.5",
   "typer==0.29.5",
 ]
+
+[project.urls]
+Homepage = "https://github.com/BearingQuest/risk-register"
+Source = "https://github.com/BearingQuest/risk-register"
+Documentation = "https://github.com/BearingQuest/risk-register/blob/main/docs/manual/README.md"
+Changelog = "https://github.com/BearingQuest/risk-register/blob/main/CHANGELOG.md"
+Issues = "https://github.com/BearingQuest/risk-register/issues"
+Security = "https://github.com/BearingQuest/risk-register/blob/main/.github/SECURITY.md"
 
 [project.scripts]
 brg = "bearing_register.cli:app"

@@ -18,6 +18,8 @@ AUTOFIX = WORKFLOW_DIR / "autofix-notice.yml"
 DAILY = WORKFLOW_DIR / "pip-audit-daily.yml"
 SCORECARD = WORKFLOW_DIR / "scorecard.yml"
 REVIEW = WORKFLOW_DIR / "claude-review.yml"
+RELEASE = WORKFLOW_DIR / "release.yml"
+PYPI = WORKFLOW_DIR / "pypi.yml"
 DEPENDABOT = ROOT / ".github/dependabot.yml"
 AGENTS = ROOT / "AGENTS.md"
 # The workflow `brg init` writes: package data, scanned by zizmor from where it lives.
@@ -50,9 +52,10 @@ def all_steps() -> list[tuple[Path, str, dict[str, Any]]]:
     return [(path, name, step) for path, name, job in all_jobs() for step in job["steps"]]
 
 
-def test_ci_has_exactly_the_five_required_jobs() -> None:
+def test_ci_has_the_five_required_jobs_and_the_install_check() -> None:
     jobs = load(CI)["jobs"]
-    assert set(jobs) == REQUIRED_CHECKS
+    assert set(jobs) == REQUIRED_CHECKS | {"install-check"}
+    assert "install-check" not in REQUIRED_CHECKS
     for key, job in jobs.items():
         assert job["name"] == key
 
@@ -151,8 +154,14 @@ def test_job_permissions_each_have_a_comment_and_never_repeat_the_workflow_grant
             assert re.search(r" # \S", grant), (path.name, grant.strip())
 
 
-def test_id_token_write_is_only_on_scorecard_and_claude_review() -> None:
-    allowed = {(SCORECARD, "analysis"), (REVIEW, "review")}
+def test_id_token_write_is_only_on_the_oidc_jobs() -> None:
+    allowed = {
+        (SCORECARD, "analysis"),
+        (REVIEW, "review"),
+        (RELEASE, "release"),
+        (PYPI, "publish-pypi"),
+        (PYPI, "publish-testpypi"),
+    }
     for path, name, job in all_jobs():
         granted = job.get("permissions", {}).get("id-token")
         if (path, name) in allowed:
@@ -423,10 +432,11 @@ def test_new_workflows_are_not_required_checks() -> None:
     rule = next(r for r in ruleset["rules"] if r["type"] == "required_status_checks")
     contexts = {c["context"] for c in rule["parameters"]["required_status_checks"]}
     assert contexts == REQUIRED_CHECKS
-    for path in (DAILY, SCORECARD, REVIEW):
+    for path in (DAILY, SCORECARD, REVIEW, RELEASE, PYPI):
         for job in load(path)["jobs"].values():
             assert job["name"] not in contexts, path.name
-    assert set(load(CI)["jobs"]) == REQUIRED_CHECKS
+    assert set(load(CI)["jobs"]) == REQUIRED_CHECKS | {"install-check"}
+    assert "install-check" not in contexts
 
 
 def test_dependabot_covers_uv_and_actions_with_a_cooldown_and_grouped_updates() -> None:

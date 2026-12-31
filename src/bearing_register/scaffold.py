@@ -7,7 +7,8 @@ same guardrail `Emitted` is for config. Only the `render_*` functions here make 
 
 The workflow takes two values, the brg version and the default branch name. The branch is checked
 against the same pattern as `default_branch` (git.py's ref rule) and written in double quotes; the
-version must be three whole numbers. Nothing else is ever put into the template.
+version must be three whole numbers, optionally followed by a, b or rc and a number. Nothing else
+is ever put into the template.
 """
 
 import re
@@ -25,7 +26,10 @@ PULL_REQUEST_TEMPLATE = "templates/pull_request_template.md"
 VERSION_MARK = "@@BRG_VERSION@@"
 BRANCH_MARK = "@@DEFAULT_BRANCH@@"
 
-_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# X.Y.Z, or X.Y.Z followed by a, b or rc and a number: ASCII digits only. The release workflows' tag
+# patterns are tested against this one.
+VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?"
+_VERSION = re.compile(VERSION_PATTERN)
 
 # Held by this module alone: only a `render_*` function can make a `Rendered`.
 _RENDER_TOKEN = object()
@@ -69,7 +73,10 @@ def _template(name: str) -> str:
 def render_workflow(version: str, branch: str) -> Rendered:
     """`.github/workflows/bearing.yml` for brg `version` and the default `branch`."""
     if _VERSION.fullmatch(version) is None:
-        raise InputError("the brg version is not three whole numbers, so it can't be pinned")
+        raise InputError(
+            "the brg version is not X.Y.Z or X.Y.Z followed by a, b or rc and a number, "
+            "so it can't be pinned"
+        )
     try:
         parse_branch(branch)
     except PydanticCustomError:

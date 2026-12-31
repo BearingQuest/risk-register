@@ -14,8 +14,9 @@ promise a response time.
 
 ## Supported version
 
-Only the code on `main` is supported. There are no releases and no older
-versions to patch.
+Supported: the latest alpha release, once one is published, and the code on `main`.
+Alphas are not ready for real use. Earlier alphas are not patched, so upgrade to the
+latest.
 
 ## Scope
 

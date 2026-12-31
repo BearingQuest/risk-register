@@ -6,8 +6,8 @@ name: Bearing register
 #   - gitleaks: secrets anywhere in the git history. The job fails on any finding.
 # Pull requests from forks run with a read-only token and no secrets: this file never uses
 # `pull_request_target`, never reads a secret and grants each job `contents: read` and nothing more.
-# Every action is pinned to a commit SHA. The workflow installs brg from PyPI, so it runs once
-# v0.1 is published.
+# Every action is pinned to a commit SHA. The workflow installs brg from PyPI, at the version of the
+# brg that wrote this file, so it can only run once that version is on PyPI.
 
 on:
   pull_request:
