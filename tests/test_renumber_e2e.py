@@ -1,6 +1,7 @@
-"""`brg renumber` through the command line: two branches each create R-0001 (`brg init`, `brg new`),
-one is merged, and on the other `brg renumber R-0001` renumbers it, with an issue on that branch
-that names it, and `brg lint --require-baseline` is clean after; and the exit codes and the log."""
+"""R10: `brg renumber` through the command line: two branches each create R-0001 (`brg init`,
+`brg new`), one is merged, and on the other `brg renumber R-0001` renumbers it, with an issue on
+that branch that names it, and `brg lint --require-baseline` is clean after; and the exit codes
+and the log."""
 
 import json
 from pathlib import Path

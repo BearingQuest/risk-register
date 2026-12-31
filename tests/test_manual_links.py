@@ -1,5 +1,6 @@
-"""R115: the README, docs/fields.md and the manual have no broken link, heading link or image, no
-link that isn't https, and no page the index can't reach. The checker is tested on small trees."""
+"""R112, R115: the manual is Markdown under `docs/manual/` with an index; the README,
+docs/fields.md and the manual have no broken link, heading link or image, no link that isn't
+https, and no page the index can't reach. The checker is tested on small trees."""
 
 import re
 from pathlib import Path

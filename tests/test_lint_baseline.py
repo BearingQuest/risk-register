@@ -1,4 +1,8 @@
-"""E105, E106, E310, W301 and E301 end to end, and `brg lint`'s two new options."""
+"""E105, E106, E310, W301 and E301 end to end, and `brg lint`'s two new options.
+
+R9: E105 (the same ID in two records) and E106 (a branch adds an ID the default branch's tip took).
+R11: E310 (a record on the default branch has no file here); a record created and removed on the
+same branch, and a slug rename, pass."""
 
 import json
 import re
