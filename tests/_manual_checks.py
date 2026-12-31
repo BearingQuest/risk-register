@@ -2,23 +2,37 @@
 
 Each check takes the text it reads, so a test can show it noticing a planted fault. No network,
 and nothing is run: the commands come from the Typer app, the screen text from the string
-constants under `src/bearing_register/`, the moves from `core/lifecycle.py`.
+constants and f-strings under `src/bearing_register/`, the moves from `core/lifecycle.py`.
+
+The screen check works from the code's side. Every string constant is a line that may be shown, and
+every f-string, and every constant with a `{field}`-style hole, is a pattern whose holes match any
+text. A line of a `text` block passes when it equals a constant, or matches a pattern with at least
+MIN_LITERAL literal characters, or splits at `: ` or ` · ` into parts that do. What it cannot see:
+the order of lines, which command prints a line, and the text inside a hole (a path, an ID, a
+count, a title). The joins it skips are a menu number, `brg <command>: `, a finding's `error
+BRG-E111 <place>: ` and `Fix: ` labels, a trailing prompt colon and ` (y/n)`, and what a person
+typed after ` » `. A line that is only `<...>` stands for lines the manual leaves out.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
+import itertools
 import re
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import typer.main
-from _markdown import fences
+from _markdown import Fence, fences
 
 from bearing_register.cli import app
-from bearing_register.core.ids import RecordType
+from bearing_register.core import scales, triage
+from bearing_register.core.ids import RecordType, parse_id
 from bearing_register.core.lifecycle import TIERS, allowed
+from bearing_register.schema.taxonomy import load_taxonomy
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "bearing_register"
@@ -38,17 +52,43 @@ COMMAND_PAGES: Mapping[Command, str] = {
 
 # A `text` block with no fragment of MIN_FRAGMENT characters to check is a failure, unless it is
 # named here with the reason it can't be checked. A block is `<page>#<n>`, counting `text` blocks.
-UNCHECKED_BLOCKS: Mapping[str, str] = {
-    "how-to/check-the-register.md#3": "only the totals line, which is built from counts",
-}
+UNCHECKED_BLOCKS: Mapping[str, str] = {}
 
-MIN_FRAGMENT = 8
+MIN_LITERAL = 8
+# The functions whose lines `accounted` builds by calling them, with the example register's values.
+# Their f-strings are left out as patterns: a pattern would take in a changed word as a value.
+BUILDERS = frozenset({"likelihood_line", "impact_line", "match_line", "_span"})
+# What the example register holds. brg prints these, but they are the register's values, not text
+# in the package: its roles, a record ID and a risk's title.
+EXAMPLE_VALUES = frozenset(
+    {
+        "engineering",
+        "security",
+        "finance",
+        "R-0001",
+        "risks[]",
+        "Attacker signs in with a stolen password",
+    }
+)
 _SEPARATORS = re.compile(r"&&|\|\||;|\|")
 _PLACEHOLDER = re.compile(r"<[^>]*>")
 _SHELL_WORD = re.compile(r"^\s*(?:\$\s+)?(?:uv run (?:--project \S+ )?)?(?=brg\b)")
 _BRG = re.compile(r"\bbrg\b")
 _TOKEN = re.compile(r"--[\w-]+|[A-Za-z0-9][\w.-]*")
-_FRAGMENT_SPLIT = re.compile(r"^\s*\d+\.\s|<[^>]*>|: | · |\s{2,}| \(y/n\)")
+_HOLE = re.compile(r"\{[^{}]*\}")
+# What a hole in a pattern may hold: a value, not a stretch of sentence: one word, a comma list, or
+# two words ("1 error"). A looser hole would let a pattern such as `{a} to under {b}` take in the
+# rest of a line and hide a changed word.
+VALUE = r"(\S*(?:, \S+)*(?: \S+)?)"
+_JOINS = re.compile(r": | \u00b7 | -> ")
+_PATH = re.compile(r"[a-z]+/[A-Z]-\d{4}-[a-z0-9-]+\.yaml")
+_PREFIXES = (
+    re.compile(r"\d+\.\s+"),
+    re.compile(r"brg [a-z]+(?: [a-z]+)?: "),
+    re.compile(r"(?:error|warning) BRG-[EW]\d{3} (?:this branch|\S+): "),
+    re.compile(r"Fix(?: \([a-z]+\))?: "),
+)
+_OMITTED = re.compile(r"\s*<[^>]*>\s*")
 _EDGE = re.compile(r'^\s*(\w+)(?:\["([^"]*)"\])?\s*-->\s*(\w+)(?:\["([^"]*)"\])?\s*$')
 
 
@@ -161,57 +201,147 @@ def shown_problems(commands: Mapping[Command, Any], texts: Mapping[str, str]) ->
     return problems
 
 
-def string_constants(src: Path = SRC) -> str:
-    """Every string constant in the package, apart from docstrings, joined by NUL so that a
-    fragment can't match across two of them."""
-    found: set[str] = set()
+type Spans = list[tuple[int, int]]
+
+
+@functools.cache
+def accounted(src: Path = SRC) -> tuple[frozenset[str], tuple[re.Pattern[str], ...]]:
+    """The lines the package can print: every string constant (apart from docstrings) and the
+    lines the code builds that the example register shows, and a pattern for each f-string and
+    each constant with a hole."""
+    exact = set(EXAMPLE_VALUES)
+    patterns: set[str] = set()
+    edges = [Decimal(100000), Decimal(1000000), Decimal(5000000)]
+    exact |= {triage.likelihood_line(band) for band in scales.LIKELIHOOD_BANDS}
+    exact |= {triage.impact_line(band) for band in scales.impact_bands(*edges)}
+    exact |= {f"{item.name} ({item.id})" for item in load_taxonomy()}
+    example = triage.RiskChoice(
+        parse_id("R-0001"), "Attacker signs in with a stolen password", "moderate", "high"
+    )
+    exact.add(triage.match_line(example))
     for path in sorted(src.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        docstrings = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-                first = node.body[0] if node.body else None
-                if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                    docstrings.add(id(first.value))
-        found.update(
-            node.value
+        docstrings = {
+            id(node.body[0].value)
             for node in ast.walk(tree)
-            if isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and id(node) not in docstrings
-        )
-    return "\x00".join(sorted(found))
+            if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+        }
+        built = {
+            id(inner)
+            for func in ast.walk(tree)
+            if isinstance(func, ast.FunctionDef) and func.name in BUILDERS
+            for inner in ast.walk(func)
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, ast.JoinedStr) and id(node) not in built:
+                # The line is stripped before it is matched, so a pattern's indent goes too.
+                pieces = [
+                    re.escape(part.value) if isinstance(part, ast.Constant) else VALUE
+                    for part in node.values
+                ]
+                first = node.values[0]
+                if isinstance(first, ast.Constant):
+                    pieces[0] = re.escape(first.value.lstrip())
+                patterns.add("".join(pieces))
+            elif (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in docstrings
+            ):
+                exact |= {node.value, node.value.strip()}
+                if _HOLE.search(node.value):
+                    patterns.add(VALUE.join(re.escape(p) for p in _HOLE.split(node.value)))
+    return frozenset(exact), tuple(re.compile(pattern, re.DOTALL) for pattern in sorted(patterns))
 
 
-def fragments(line: str) -> list[str]:
-    """The parts of a screen line worth checking: not what the person typed (after ` » `), not a
-    `<placeholder>`, not a menu number, and nothing shorter than MIN_FRAGMENT."""
+def _literal(match: re.Match[str]) -> Spans:
+    """The stretches of a matched line that the pattern fixes, not its holes."""
+    spans, at = [], 0
+    for group in range(1, (match.re.groups or 0) + 1):
+        start, end = match.span(group)
+        spans.append((at, start))
+        at = end
+    return [*spans, (at, match.end())]
+
+
+def account(text: str, known: tuple[frozenset[str], tuple[re.Pattern[str], ...]]) -> Spans | None:
+    """The stretches of `text` that the package fixes, or None if it can't account for it."""
+    exact, patterns = known
+    if _PATH.fullmatch(text):
+        return []
+    if text in exact:
+        return [(0, len(text))]
+    for pattern in patterns:
+        match = pattern.fullmatch(text)
+        if match and sum(end - start for start, end in _literal(match)) >= MIN_LITERAL:
+            return _literal(match)
+    cuts = [(m.start(), m.end()) for m in _JOINS.finditer(text)]
+    if not cuts:
+        return None
+    bounds = [(0, 0), *cuts, (len(text), len(text))]
+    found: Spans = []
+    for (_, start), (end, _) in itertools.pairwise(bounds):
+        part = account(text[start:end], known)
+        if part is None:
+            return None
+        found += [(s + start, e + start) for s, e in part]
+    return found
+
+
+def checked_spans(
+    line: str, known: tuple[frozenset[str], tuple[re.Pattern[str], ...]]
+) -> Spans | None:
+    """The stretches of a screen line that the package fixes, in the line's own positions."""
     text = line.split(" » ", 1)[0]
-    parts = (part.strip().rstrip(":").strip() for part in _FRAGMENT_SPLIT.split(text))
-    return [part for part in parts if len(part) >= MIN_FRAGMENT]
+    start = len(text) - len(text.lstrip())
+    text = original = text.strip()
+    bases, shift = [], start
+    for prefix in _PREFIXES:
+        match = prefix.match(text)
+        if match:
+            text, shift = text[match.end() :], shift + match.end()
+    bases += [(text, shift), (original, start)]
+    for base, at in bases:
+        options = [base]
+        if base.endswith(":"):
+            options += [base[:-1], base[:-1].removesuffix(" (y/n)")]
+        for option in options:
+            spans = account(option, known)
+            if spans is not None:
+                return [(s + at, e + at) for s, e in spans]
+    return None
+
+
+def screen_lines(block: Fence) -> list[tuple[int, str]]:
+    """The lines of a `text` block that are not blank or omitted: (line number, line)."""
+    return [
+        (block.line + offset, line)
+        for offset, line in enumerate(block.lines, start=1)
+        if line.strip() and not _OMITTED.fullmatch(line)
+    ]
 
 
 def screen_problems(
-    texts: Mapping[str, str], haystack: str, unchecked: Mapping[str, str] = UNCHECKED_BLOCKS
+    texts: Mapping[str, str],
+    known: tuple[frozenset[str], tuple[re.Pattern[str], ...]],
+    unchecked: Mapping[str, str] = UNCHECKED_BLOCKS,
 ) -> list[str]:
-    """Every fragment of every `text` block occurs in a string constant in the package, and no
-    block passes because it has nothing to check."""
-    problems = [
-        f"{block} is unchecked with no reason" for block, why in unchecked.items() if not why
-    ]
+    """Every line of every `text` block is accounted for by the package, and no block passes
+    because it has nothing to check."""
+    problems = [f"{name} is unchecked with no reason" for name, why in unchecked.items() if not why]
     for name, text in texts.items():
         blocks = [block for block in fences(text) if block.info == "text"]
         for number, block in enumerate(blocks, start=1):
-            checked = 0
-            for offset, line in enumerate(block.lines, start=1):
-                for fragment in fragments(line):
-                    checked += 1
-                    if fragment not in haystack:
-                        problems.append(
-                            f"{name}:{block.line + offset}: not in the package: {fragment}"
-                        )
-            if not checked and f"{name}#{number}" not in unchecked:
-                problems.append(f"{name}#{number} has no fragment long enough to check")
+            lines = screen_lines(block)
+            if not lines and f"{name}#{number}" not in unchecked:
+                problems.append(f"{name}#{number} has nothing to check")
+            problems += [
+                f"{name}:{at}: not in the package: {line.strip()}"
+                for at, line in lines
+                if checked_spans(line, known) is None
+            ]
     return problems
 
 

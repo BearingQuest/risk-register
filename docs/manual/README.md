@@ -7,8 +7,8 @@ The approved requirements are in [docs/PRD.md](../PRD.md). Install and try it ou
 ## How to read the examples
 
 - The company in the examples is Lantern Bay Software. It is fictional. Links in examples use example.com.
-- What `brg` prints is shown as text, in blocks marked `text`. It can be copied and searched.
-- In a `text` block, what you type follows ` » `. Text in angle brackets depends on your register or the moment, with a real example inside the brackets.
+- What `brg` prints is shown as text, in blocks marked `text`, exactly as it prints it. It can be copied and searched. File names, IDs, roles, counts and amounts are the example register's, and yours will differ.
+- In a `text` block, what you type follows ` » `. A line that is only text in angle brackets, such as `<the other roles in the list>`, stands for lines the manual leaves out.
 - A line that starts with `$` is a command you run. If you run `brg` from a clone of this repository, put `uv run` in front of it.
 
 ## Pick your role

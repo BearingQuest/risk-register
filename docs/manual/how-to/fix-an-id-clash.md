@@ -33,8 +33,8 @@ You need a branch that is not the default branch, as for [Add a record](add-a-re
 
    ```text
    More than one file holds that ID. Which record do you want to give a new ID?
-     1. <risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml>
-     2. <risks/R-0001-reused-passwords.yaml>
+     1. risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml
+     2. risks/R-0001-reused-passwords.yaml
    Enter a number: » 1
    ```
 
@@ -42,7 +42,7 @@ You need a branch that is not the default branch, as for [Add a record](add-a-re
 
    ```text
    These files are not in brg's standard layout. brg will rewrite them in that layout, with the same content:
-     <risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml>
+     risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml
    Go on? (y/n): » y
    ```
 
@@ -55,16 +55,16 @@ You need a branch that is not the default branch, as for [Add a record](add-a-re
 ## What you should see
 
 ```text
-Renumbered <R-0001> to <R-0002>
-  <risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml> -> <risks/R-0002-attacker-signs-in-with-a-stolen-password.yaml>
-  updated <issues/I-0001-backups-failed-for-three-nights.yaml>: <risks[]>
+Renumbered R-0001 to R-0002
+  risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml -> risks/R-0002-attacker-signs-in-with-a-stolen-password.yaml
+  updated issues/I-0001-backups-failed-for-three-nights.yaml: risks[]
 Next: run brg lint --require-baseline, then commit it on this branch and open a pull request.
 ```
 
 When it left references or mentions alone, it lists them:
 
 ```text
-Not changed, because two files held <R-0001> and a reference could mean either (check each by hand):
+Not changed, because two files held R-0001 and a reference could mean either (check each by hand):
 Not changed, because they are in free text (check them by hand):
 ```
 
@@ -73,7 +73,7 @@ Not changed, because they are in free text (check them by hand):
 Each refusal prints one line, changes nothing, and exits with 2.
 
 ```text
-brg <renumber>: you are on the default branch; create a branch first, then run brg <renumber> again
+brg renumber: you are on the default branch; create a branch first, then run brg renumber again
 brg renumber: that record is already on the default branch, and a merged ID never changes; nothing was written
 brg renumber: there is no record with that ID in this register
 brg renumber: that record's file has an error brg lint reports besides its ID clash; fix it first, then run brg renumber

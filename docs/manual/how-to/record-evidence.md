@@ -17,7 +17,7 @@ So the evidence entry should also record who collected it and where the hashed c
 2. Print its hash.
 
    ```console
-   $ brg evidence hash password-audit-2026-12-01.pdf
+   $ brg evidence hash 2026-12-01-password-audit.pdf
    3a405aa960b626fbe48ce25427191a0225079327f6394e539e9aa38f38820949
    ```
 
@@ -51,12 +51,12 @@ Lint finds nothing, and prints only the totals line. To check a file later, run 
 `brg evidence hash` refuses with one line and exit code 2.
 
 ```text
-<brg evidence hash>: that file doesn't exist
-<brg evidence hash>: that path can't be read
-<brg evidence hash>: that path isn't a regular file
-<brg evidence hash>: that file can't be opened
-<brg evidence hash>: that file changed while it was being opened
-<brg evidence hash>: that file can't be read
+brg evidence hash: that file doesn't exist
+brg evidence hash: that path can't be read
+brg evidence hash: that path isn't a regular file
+brg evidence hash: that file can't be opened
+brg evidence hash: that file changed while it was being opened
+brg evidence hash: that file can't be read
 ```
 
 - **The link isn't https**, or points at a bare IP address, a link shortener or a link with a user name: lint reports an error (BRG-E400 to BRG-E404).

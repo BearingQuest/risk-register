@@ -1,6 +1,7 @@
 """The mutants of PR 52 (the user manual): the faults most likely to hide in the checks and the two
-generators. Thirteen: four in the link check, one in the anchors, one in reachability, two in the
-command checks, two in the screen-text check, two in the generators and one in the diagram check.
+generators. Sixteen: four in the link check, one in the anchors, one in reachability, two in the
+command checks, five in the screen-text check, two in the generators, one in the diagram check and
+one in the address E106 gives.
 Run: make mutate MUTANTS=tests/mutation/mutants/pr52.py
 
 Each `old` text is chosen from the code as it is in this PR, and each is covered by the test file
@@ -82,16 +83,16 @@ MUTANTS = [
     ),
     # -- the screen-text check -----------------------------------------------------------
     Mutant(
-        "the fragment minimum is raised so nothing is checked",
+        "a pattern with no fixed text accounts for a line",
         CHECKS,
-        "MIN_FRAGMENT = 8",
-        "MIN_FRAGMENT = 100000",
+        "MIN_LITERAL = 8",
+        "MIN_LITERAL = 0",
         SCREEN_TESTS,
     ),
     Mutant(
         "a text block with nothing to check passes",
         CHECKS,
-        'if not checked and f"{name}#{number}" not in unchecked:',
+        'if not lines and f"{name}#{number}" not in unchecked:',
         'if False and f"{name}#{number}" not in unchecked:',
         SCREEN_TESTS,
     ),
@@ -119,5 +120,28 @@ MUTANTS = [
         "        and allowed(RecordType.RISK, before, after)\n"
         "        and before not in ('accepted', 'monitored')\n",
         SCREEN_TESTS,
+    ),
+    # -- more of the screen-text check ---------------------------------------------------
+    Mutant(
+        "a docstring counts as screen text",
+        CHECKS,
+        "and id(node) not in docstrings",
+        "and True",
+        SCREEN_TESTS,
+    ),
+    Mutant(
+        "what the person typed is checked as screen text",
+        CHECKS,
+        'text = line.split(" » ", 1)[0]',
+        "text = line",
+        SCREEN_TESTS,
+    ),
+    # -- the address E106 gives (R69 recovery steps) -------------------------------------
+    Mutant(
+        "E106's address points at a heading that does not exist",
+        "src/bearing_register/lint/rules_baseline.py",
+        '"fix-an-id-clash.md#if-a-run-was-stopped-part-way"',
+        '"fix-an-id-clash.md#if-a-run-was-stopped"',
+        LINK_TESTS,
     ),
 ]

@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from _markdown import anchors, headings, link_problems, links, prose, slug, unreached
 
+from bearing_register.lint.registry import RULES
+
 ROOT = Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "docs" / "manual"
 
@@ -195,3 +197,14 @@ def test_a_how_to_page_that_nothing_links_to_is_noticed(tmp_path: Path) -> None:
     files = {"README.md": "[a](how-to/a.md)\n", "how-to/a.md": "# A\n", "how-to/b.md": "# B\n"}
     tree(manual, files)
     assert unreached(manual, manual / "README.md") == [manual / "how-to" / "b.md"]
+
+
+def test_the_address_in_e106s_detail_names_a_page_and_a_heading_that_exist() -> None:
+    detail = RULES["BRG-E106"].detail
+    found = re.search(
+        r"https://github\.com/BearingQuest/risk-register/blob/main/(\S+\.md)#(\S+)", detail
+    )
+    assert found, "the detail has no address of the recovery steps"
+    page = ROOT / found.group(1)
+    assert page.is_file()
+    assert found.group(2) in anchors(page.read_text(encoding="utf-8"))

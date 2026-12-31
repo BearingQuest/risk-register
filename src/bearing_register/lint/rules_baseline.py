@@ -125,8 +125,9 @@ _E106_HISTORY = (
         "host API: the generated workflow keeps branches up to date and lints every push to the "
         "default branch (R101), so the later pull request fails on this rule. If an earlier "
         "`brg renumber` was killed partway, the record is already in a second file under its "
-        "new ID, so don't run it again: follow the recovery steps in "
-        "`docs/manual/how-to/fix-an-id-clash.md`."
+        "new ID, so don't run it again. Follow the recovery steps at "
+        "https://github.com/BearingQuest/risk-register/blob/main/docs/manual/how-to/"
+        "fix-an-id-clash.md#if-a-run-was-stopped-part-way"
     ),
 )
 def reused_id(register: RegisterLoad) -> Iterable[Finding]:

@@ -8,6 +8,7 @@ Once, for a new register. For Lantern Bay Software, say, you start with an empty
 
 - Python 3.14 and `brg` installed. The install steps are near the top of the [README](../../../README.md), and `brg --version` should print a version.
 - A Git repository, and you are in its top folder. `brg init` refuses anywhere else. A local try-out from a clone is in the [README](../../../README.md#try-it).
+- At least one commit on the default branch. If the repository has no commits, first commit something small, such as a README, on the default branch and push it. Without that there is no default branch for the setup files to be merged into.
 - An empty folder is not required, but a folder that already holds `bearing.yaml`, `roles.yaml` or `appetite.yaml`, or the generated workflow, CODEOWNERS or pull request template, is refused.
 
 ## Steps
@@ -50,8 +51,8 @@ Which other role owns risks? Choose Done when the list is complete.
   <the remaining roles in the list>
   9. Done
 Enter a number: » 9
-GitHub usernames of the <security> role, separated by commas: » alice-dev, bob
-GitHub usernames of the <finance> role, separated by commas: » carol
+GitHub usernames of the security role, separated by commas: » alice-dev, bob
+GitHub usernames of the finance role, separated by commas: » carol
 Which role is the governance role? It approves changes to roles, appetite and mode, and the High and Critical tiers.
   1. security
   2. finance
@@ -79,14 +80,14 @@ Wrote:
 Before the first risk:
   1. Review the approvers in roles.yaml. Low and Medium start as the owning role; High and Critical start as the governance role.
   2. Make the `lint` and `gitleaks` checks required on your Git host.
-  3. In the ruleset for "<main>", turn on "Require branches to be up to date before merging" (a second pull request is then re-checked after the first merges).
+  3. In the ruleset for "main", turn on "Require branches to be up to date before merging" (a second pull request is then re-checked after the first merges).
   4. In the same ruleset, turn on "Require review from Code Owners". Until then .github/CODEOWNERS only requests reviews.
 
 The new files must reach the default branch through a pull request. brg did not commit or push.
-The workflow in <.github/workflows/bearing.yml> installs brg <0.1.0> from PyPI, so it runs once v0.1 is published.
+The workflow in .github/workflows/bearing.yml installs brg 0.1.0 from PyPI, so it runs once v0.1 is published.
 ```
 
-Do the four things on that list. Commit the new files on a branch and open a pull request, as it says. The generated CODEOWNERS covers only `bearing.yaml`, `roles.yaml`, `appetite.yaml` and `.github/`, and names only the governance role; it does not ask anyone to review a record file.
+Do items 1, 3 and 4 on that list, but not item 2: don't make the checks required until the first release. The `lint` job installs `brg` from PyPI, so until then it can't run, and a required check would block every pull request. Commit the new files on a branch and open a pull request, as the last lines say. The generated CODEOWNERS covers only `bearing.yaml`, `roles.yaml`, `appetite.yaml` and `.github/`, and names only the governance role; it does not ask anyone to review a record file.
 
 The workflow cannot run until the first release, because it installs `brg` from PyPI.
 
@@ -96,7 +97,7 @@ Each refusal prints one line and writes nothing, and the exit code is 2.
 
 ```text
 brg init: brg init runs at the top of a git working tree: run `git init` first, or change to the repository's top folder
-brg init: <bearing.yaml>: already exists; brg init changed nothing
+brg init: bearing.yaml: already exists; brg init changed nothing
 brg init: too many answers brg could not use; nothing was written
 ```
 

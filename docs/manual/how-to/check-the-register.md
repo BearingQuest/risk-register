@@ -17,9 +17,9 @@ Before you commit a change to the register, and when a check fails in CI. `brg l
 2. Read each finding. It names the rule, the file and line, and one sentence about what is wrong, and then a fix line.
 
    ```text
-   <error BRG-E111 issues/I-0001-backups-failed-for-three-nights.yaml:9>: The reference at <`risks[0]`> names a record that isn't in the register.
+   error BRG-E111 issues/I-0001-backups-failed-for-three-nights.yaml:9: The reference at `risks[0]` names a record that isn't in the register.
      Fix: Correct the ID, or add the record it names.
-   <1 error, 0 warnings in 2 records checked>
+   1 error, 0 warnings in 2 records checked
    ```
 
    The last line counts the errors, the warnings and the records checked. A finding names a field and never a value from your file.
@@ -43,14 +43,14 @@ Before you commit a change to the register, and when a check fails in CI. `brg l
 An error means the register breaks a rule, and `brg lint` exits with 1. A warning is worth a look, and the exit code stays 0. A rule's code says which it is: `BRG-E` is an error and `BRG-W` is a warning. For example:
 
 ```text
-<warning BRG-W120 risks/R-0002-attacker-signs-in-with-a-stolen-password.yaml:4>: This new record's title is close to the title of the record in <risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml>.
+warning BRG-W120 risks/R-0002-attacker-signs-in-with-a-stolen-password.yaml:4: This new record's title is close to the title of the record in risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml.
   Fix: Check whether the two describe one risk. If they do, update the existing record instead of adding this one; if they do not, change the title to say what sets this one apart.
 ```
 
 When lint finds nothing it prints only the totals line, and exits with 0.
 
 ```text
-<0 errors, 0 warnings in 2 records checked>
+0 errors, 0 warnings in 2 records checked
 ```
 
 ## Options
@@ -70,8 +70,8 @@ brg lint: no bearing.yaml here; run brg init or pass --root
 An unknown code in `brg explain` prints:
 
 ```text
-No rule <BRG-E999>.
-Did you mean <BRG-E109, BRG-E410, BRG-E405>?
+No rule BRG-E999.
+Did you mean BRG-E109, BRG-E410, BRG-E405?
 Run `brg explain --list` to see every rule.
 ```
 

@@ -6,7 +6,7 @@ When a record reaches its next status, for example a risk that is identified and
 
 ## The statuses
 
-Each type of record has its own statuses. A risk moves one step forward, or back to active from accepted or monitored. From any of its five working statuses it can go to closed or superseded. Nothing moves out of closed or superseded, and skipping a step is refused.
+Each type of record has its own statuses. The risk's are drawn here, with the other types in the table below.
 
 ```mermaid
 flowchart LR
@@ -53,7 +53,7 @@ You need a branch that is not the default branch, as for [Add a record](add-a-re
 3. Choose the status. The list shows only the moves allowed.
 
    ```text
-   <R-0001> is <identified>. Move it to
+   R-0001 is identified. Move it to
      1. assessing
      2. closed
      3. superseded
@@ -70,7 +70,7 @@ You need a branch that is not the default branch, as for [Add a record](add-a-re
 
   ```text
   Category
-    <1. Governance and strategy (governance-and-strategy)>
+    1. Governance and strategy (governance-and-strategy)
     <the other categories>
   Enter a number: » 3
   ```
@@ -92,9 +92,9 @@ You need a branch that is not the default branch, as for [Add a record](add-a-re
 - **active with Mitigate** also asks for the target likelihood and impact once the treatment is done, then each treatment action: what will be done, its owning role, and its milestones with due dates.
 
   ```text
-  Action <1>: what will be done: » Roll out a password manager
-  Action <1>: milestone <1>: what is done by then: » Pick the product
-  Action <1>: milestone <1>: due date (<YYYY-MM-DD>): » 2027-03-31
+  Action 1: what will be done: » Roll out a password manager
+  Action 1: milestone 1: what is done by then: » Pick the product
+  Action 1: milestone 1: due date (YYYY-MM-DD): » 2027-03-31
   Add another milestone for this action? (y/n): » n
   Add another treatment action? (y/n): » n
   ```
@@ -122,8 +122,8 @@ Note: brg does not enforce approvals. The pull request review is the approval fo
 `brg edit` reads the file again, refuses if its bytes changed while it asked, and writes once. It writes the new status and the fields it asked for, and never the computed values.
 
 ```text
-Updated <risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml>
-  status <identified to assessing · added category>
+Updated risks/R-0001-attacker-signs-in-with-a-stolen-password.yaml
+  status identified to assessing · added category
 Next: commit it on this branch and open a pull request. brg lint checks it there.
 ```
 
@@ -134,7 +134,7 @@ Each refusal prints one line, writes nothing, and exits with 2.
 ```text
 brg edit: that record is closed or superseded, and brg does not change it
 brg edit: there is no record with that ID in this register
-brg <edit>: you are on the default branch; create a branch first, then run brg <edit> again
+brg edit: you are on the default branch; create a branch first, then run brg edit again
 ```
 
 - **The ID isn't one.** A record ID looks like R-0042: a prefix, a dash and at least four digits.
