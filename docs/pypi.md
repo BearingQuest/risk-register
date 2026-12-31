@@ -48,7 +48,7 @@ $ gh attestation verify bearing_register-0.1.0a1-py3-none-any.whl \
     --source-ref refs/tags/v0.1.0a1
 ```
 
-PyPI shows the SHA-256 of each file on the "Download files" page. It should match the file on the
+PyPI shows the SHA-256 of each file under "Release files". It should match the file on the
 release.
 
 ## Links
@@ -57,4 +57,4 @@ release.
 - User manual: https://github.com/BearingQuest/risk-register/blob/main/docs/manual/README.md
 - Changelog: https://github.com/BearingQuest/risk-register/blob/main/CHANGELOG.md
 - Security policy: https://github.com/BearingQuest/risk-register/blob/main/.github/SECURITY.md
-- Licence: Apache-2.0, https://github.com/BearingQuest/risk-register/blob/main/LICENSE
+- License: Apache-2.0, https://github.com/BearingQuest/risk-register/blob/main/LICENSE

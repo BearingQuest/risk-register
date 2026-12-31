@@ -501,7 +501,9 @@ baseline 2.0. Python 3.14, managed with uv. Alpha releases of what is built go t
   the same files to PyPI) and `autofix-notice.yml`;
   `rulesets/` (ruleset JSON for the owner to apply; agents never apply it), `SECURITY.md`,
   `pull_request_template.md`
-- `docs/readme/` - README images; checked by tests/test_readme.py
+- `docs/readme/` - README images and `demo.tape`, the VHS script of the terminal demo (made-up data, a
+  throwaway folder, no network); checked by tests/test_readme.py. A pull request that changes what the demo
+  shows says so, and the owner re-records it with `vhs docs/readme/demo.tape`
 - `docs/decisions.md` - one row per plan change, approved exception or new tool
 - `docs/pypi.md` - the page PyPI shows (`readme` in `pyproject.toml`); full https addresses only
 - `CHANGELOG.md` - one section per release (`## 0.1.0a1`) and `## Unreleased`; `scripts/release_notes.py` takes
