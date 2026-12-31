@@ -6,8 +6,8 @@ Once, for a new register. For Lantern Bay Software, say, you start with an empty
 
 ## Before you start
 
-- Python 3.14 and `brg` installed. The install steps are near the top of the [README](../../../README.md), and `brg --version` should print a version. brg is an alpha: it is not ready for real use.
-- A Git repository, and you are in its top folder. `brg init` refuses anywhere else. A local try-out from a clone is in the [README](../../../README.md#try-it).
+- Python 3.14 and `brg` installed. The install steps are in the [README](../../../README.md#install), and `brg --version` should print a version. brg is an alpha: it is not ready for real use.
+- A Git repository, and you are in its top folder. `brg init` refuses anywhere else. A local try-out is in the [README](../../../README.md#try-it).
 - At least one commit on the default branch. If the repository has no commits, first commit something small, such as a README, on the default branch and push it. Without that there is no default branch for the setup files to be merged into.
 - An empty folder is not required, but a folder that already holds `bearing.yaml`, `roles.yaml` or `appetite.yaml`, or the generated workflow, CODEOWNERS or pull request template, is refused.
 

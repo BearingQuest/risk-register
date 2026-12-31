@@ -17,27 +17,84 @@
 <p align="center">
   <a href="https://github.com/BearingQuest/risk-register/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/BearingQuest/risk-register/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/BearingQuest/risk-register"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/BearingQuest/risk-register/badge"></a>
+  <a href="https://pypi.org/project/bearing-register/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/bearing-register"></a>
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-7A4A00">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1B365D"></a>
   <img alt="Python 3.14 or newer" src="https://img.shields.io/badge/python-3.14+-1B365D">
 </p>
 
-> [!IMPORTANT]
-> Alpha: not ready for real use. From a clone of this repository, `brg` can set up a register,
-> add, edit and renumber records, and check them, as the
-> [user manual](docs/manual/README.md) describes. Scoring, approvals, reminders, reports, the
-> website and the sample register are not built yet. The workflow that `brg init` writes
-> installs `brg` from PyPI, so it can only run once that version is on PyPI. The approved
-> requirements are in [docs/PRD.md](docs/PRD.md) and the design in
-> [docs/design.md](docs/design.md).
+Each risk, issue, finding, control and acceptance is a YAML file in a Git repository. Changes
+arrive as pull requests, and the `brg` command-line tool checks them, on your computer and in
+the GitHub workflow it sets up. There is no server to run: the register is your
+repository.
 
-The first alpha is being prepared for PyPI. Until it is published, install from a clone.
-It requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
+> [!IMPORTANT]
+> Alpha: not ready for real use. `brg` can set up a register, add, edit and renumber records,
+> and check them. Scoring, approvals, reminders, reports, the website and the sample register
+> are not built yet.
+
+<p align="center">
+  <img alt="Terminal demo with made-up data: brg new asks five questions and writes a risk as a YAML file, then brg lint checks the register and reports 0 errors and 0 warnings." src="docs/readme/demo.gif" width="800">
+</p>
+
+## Install
+
+It needs [uv](https://docs.astral.sh/uv/) and Python 3.14, and runs on macOS and Linux.
 
 ```console
-$ uv sync
-$ uv run brg --version
+$ uv tool install bearing-register
+$ brg --version
 ```
+
+To check that a release came from this repository, see "Check a download" on the
+[PyPI page](https://pypi.org/project/bearing-register/).
+
+## Try it
+
+This is a local try-out in a new folder.
+
+```console
+$ git init -b main my-register
+$ cd my-register
+$ brg init
+$ git add -A && git commit -m "Set up the register"
+$ git switch -c add-first-risk
+$ brg new
+$ brg lint
+```
+
+`brg init` and `brg new` ask questions. Choose "Start empty" in `brg init`, because the
+sample register isn't available yet. In a real register, the setup files reach `main`
+through a pull request, as the closing text of `brg init` says; the commit on `main`
+here only stands in for that. New records belong on a branch that starts from `main`.
+
+The [user manual](docs/manual/README.md) has a page for each role and a how-to for each task.
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph local["Your computer"]
+    brg["brg new, brg edit"] --> files["YAML records<br/>on a branch"]
+    files --> check["brg lint"]
+  end
+  subgraph repo["Your GitHub repository"]
+    pr["Pull request"] --> ci["Workflow:<br/>brg lint and gitleaks"]
+    ci --> review{"A person reviews<br/>and merges"}
+    review --> main["main:<br/>the register and its history"]
+  end
+  check -->|"you push"| pr
+  pypi["PyPI"] -->|"one exact version of brg"| ci
+```
+
+- `brg` makes no network calls, and it never commits or pushes: you do.
+- The workflow gets a read-only token and no secrets, and pins every action to a commit.
+- `brg` does not enforce approvals. The pull request review is the approval, and
+  [setting up a register](docs/manual/how-to/set-up-a-register.md) covers the GitHub settings that
+  make the checks and the review required.
+
+The approved requirements are in [docs/PRD.md](docs/PRD.md) and the design in
+[docs/design.md](docs/design.md).
 
 ## Commands
 
@@ -62,31 +119,9 @@ you choose the sample register, which isn't available yet); `2` a usage error or
 with a plain message; `130` you ended the questions with Ctrl-C or Ctrl-D, and nothing was
 saved.
 
-## Try it
-
-This is a local try-out, from a clone of this repository after `uv sync`. It assumes the
-clone's folder is called `risk-register` and sits next to the new folder; change
-`../risk-register` if yours doesn't.
-
-```console
-$ git init -b main ../my-register
-$ cd ../my-register
-$ uv run --project ../risk-register brg init
-$ git add -A && git commit -m "Set up the register"
-$ git switch -c add-first-risk
-$ uv run --project ../risk-register brg new
-$ uv run --project ../risk-register brg lint
-```
-
-`brg init` and `brg new` ask questions. Choose "Start empty" in `brg init`, because the
-sample register isn't available yet. In a real register, the setup files reach `main`
-through a pull request, as the closing text of `brg init` says; the commit on `main`
-here only stands in for that. New records belong on a branch that starts from `main`.
-
 ## Configuration
 
-Settings are read from environment variables with the `BRG_` prefix, only in
-`src/bearing_register/config.py`. An invalid value stops the command with an
+Settings are read from environment variables with the `BRG_` prefix. An invalid value stops the command with an
 error that names the setting, not its value.
 
 | Variable | Default | Allowed values |
@@ -97,7 +132,16 @@ Logs are JSON, one object per line, on stderr, each with a request ID. They
 never include secrets or free text from users. brg shows no log lines unless the
 variable is set to a lower level; `ERROR` adds one JSON line when a command fails.
 
-## Checks
+## Development
+
+From a clone of this repository:
+
+```console
+$ uv sync
+$ uv run brg --version
+```
+
+### Checks
 
 ```console
 $ make help    # list the targets
@@ -131,6 +175,6 @@ GitHub Actions with a 7-day cooldown.
 Dependencies are exact-pinned and locked in `uv.lock`. `[tool.uv] exclude-newer =
 "7 days"` makes `uv lock` ignore releases newer than seven days.
 
-## Licence
+## License
 
 Apache-2.0. See [LICENSE](LICENSE).

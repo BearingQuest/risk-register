@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Nothing yet.
+- README: install from PyPI, a terminal demo and a diagram. Wording fixes on the PyPI page.
 
 ## 0.1.0a1
 
