@@ -8,6 +8,7 @@ __pycache__/
 .coverage.*
 .env*
 dist/
+build/
 *.tfstate
 *.tfstate.*
 .terraform/

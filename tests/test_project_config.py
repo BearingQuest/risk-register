@@ -1,5 +1,8 @@
+import re
 import tomllib
 from pathlib import Path
+
+from bearing_register.scaffold import VERSION_PATTERN
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT_TEXT = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -92,3 +95,19 @@ def test_only_the_forkpty_warning_is_an_error() -> None:
         else:
             raise AssertionError("the forkpty warning is not an error")
         warnings.warn("another deprecation", DeprecationWarning, stacklevel=1)  # no error
+
+
+def test_the_build_backend_is_pinned_exactly() -> None:
+    requires = PYPROJECT["build-system"]["requires"]
+    assert len(requires) == 1 and re.fullmatch(r"uv_build==\d+\.\d+\.\d+", requires[0])
+
+
+def test_the_version_is_one_brg_init_can_pin_and_the_package_is_labelled_alpha() -> None:
+    project = PYPROJECT["project"]
+    assert re.fullmatch(VERSION_PATTERN, project["version"])
+    classifiers = project["classifiers"]
+    assert "Development Status :: 3 - Alpha" in classifiers
+    assert "Programming Language :: Python :: 3.14" in classifiers
+    assert not [c for c in classifiers if c.startswith("License ::")]
+    assert project["readme"] == "docs/pypi.md"
+    assert project["keywords"]

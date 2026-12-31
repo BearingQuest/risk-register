@@ -278,6 +278,6 @@ def _closing(branch: str) -> None:
         "brg did not commit or push."
     )
     typer.echo(
-        f"The workflow in {_WORKFLOW} installs brg {__version__} from PyPI, so it runs once "
-        "v0.1 is published."
+        f"The workflow in {_WORKFLOW} installs brg {__version__} from PyPI. "
+        "It can only run once that version is on PyPI."
     )

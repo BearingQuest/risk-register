@@ -6,7 +6,7 @@ SHELL := /bin/bash
 .PHONY: help check audit hooks fields
 
 help: ## List the targets
-	@grep -E '^[a-z0-9]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-12s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-14s %s\n", $$1, $$2 }'
 
 # The two pytest calls select exact complements (`-m "not walkthrough"` and `-m walkthrough`), so
 # every test runs once. The first runs in parallel with the coverage floor; `-n` is here and not in
@@ -25,6 +25,22 @@ check: ## Ruff lint, ruff format check, mypy, pytest in parallel with the covera
 audit: ## pip-audit every package locked in uv.lock
 	uv export --locked --format requirements-txt --no-emit-project --quiet --output-file requirements-audit.txt
 	uv run --locked pip-audit --strict --disable-pip -r requirements-audit.txt
+
+# CycloneDX SBOM of the runtime dependencies only (R93, R118): no dev group. uv's export is a preview
+# feature, so the flag stays. The release workflow copies the file next to the wheel and the sdist.
+.PHONY: sbom
+sbom: ## Write build/sbom.cdx.json: the runtime dependencies as CycloneDX 1.5
+	mkdir -p build
+	uv export --locked --format cyclonedx1.5 --no-dev --preview-features sbom-export --quiet --output-file build/sbom.cdx.json
+
+# Builds the wheel and sdist into a clean dist/, installs only the wheel into a fresh environment
+# and runs brg from it (needs network: the wheel's dependencies come from PyPI). CI runs this on
+# every pull request, because a v* tag can't be moved or deleted.
+.PHONY: install-check
+install-check: ## Build, install the wheel in a clean environment and run brg from it
+	rm -rf dist
+	uv build
+	bash scripts/install-check.sh dist
 
 hooks: ## Use the committed hooks in .githooks (pre-push runs gitleaks)
 	git config core.hooksPath .githooks

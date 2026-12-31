@@ -6,7 +6,7 @@ Once, for a new register. For Lantern Bay Software, say, you start with an empty
 
 ## Before you start
 
-- Python 3.14 and `brg` installed. The install steps are near the top of the [README](../../../README.md), and `brg --version` should print a version.
+- Python 3.14 and `brg` installed. The install steps are near the top of the [README](../../../README.md), and `brg --version` should print a version. brg is an alpha: it is not ready for real use.
 - A Git repository, and you are in its top folder. `brg init` refuses anywhere else. A local try-out from a clone is in the [README](../../../README.md#try-it).
 - At least one commit on the default branch. If the repository has no commits, first commit something small, such as a README, on the default branch and push it. Without that there is no default branch for the setup files to be merged into.
 - An empty folder is not required, but a folder that already holds `bearing.yaml`, `roles.yaml` or `appetite.yaml`, or the generated workflow, CODEOWNERS or pull request template, is refused.
@@ -84,12 +84,10 @@ Before the first risk:
   4. In the same ruleset, turn on "Require review from Code Owners". Until then .github/CODEOWNERS only requests reviews.
 
 The new files must reach the default branch through a pull request. brg did not commit or push.
-The workflow in .github/workflows/bearing.yml installs brg 0.1.0 from PyPI, so it runs once v0.1 is published.
+The workflow in .github/workflows/bearing.yml installs brg 0.1.0a1 from PyPI. It can only run once that version is on PyPI.
 ```
 
-Do items 1, 3 and 4 on that list, but not item 2: don't make the checks required until the first release. The `lint` job installs `brg` from PyPI, so until then it can't run, and a required check would block every pull request. Commit the new files on a branch and open a pull request, as the last lines say. The generated CODEOWNERS covers only `bearing.yaml`, `roles.yaml`, `appetite.yaml` and `.github/`, and names only the governance role; it does not ask anyone to review a record file.
-
-The workflow cannot run until the first release, because it installs `brg` from PyPI.
+Do items 1, 3 and 4 on that list now. Commit the new files on a branch and open a pull request, as the last lines say, and let the checks run on it once. GitHub lists a check as one you can require only after it has run once, so do item 2 after that first run. Until then the checks run but don't block a merge. The `lint` job installs `brg` from PyPI at the version that wrote the workflow, so it can only run once that version is on PyPI. The generated CODEOWNERS covers only `bearing.yaml`, `roles.yaml`, `appetite.yaml` and `.github/`, and names only the governance role; it does not ask anyone to review a record file.
 
 ## What can go wrong
 

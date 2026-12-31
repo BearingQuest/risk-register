@@ -1,6 +1,6 @@
 """Keeps the approved PRD and the design pack intact.
 
-`docs/PRD.md` (v1.2, 30 Dec 2026), `docs/design.md` and `docs/design/` (15 Nov 2026) are committed
+`docs/PRD.md` (v1.3, 31 Dec 2026), `docs/design.md` and `docs/design/` (15 Nov 2026) are committed
 as approved.
 These checks fail if a requirement ID is lost or repeated, if a snapshot file changes without
 the hash recorded in `docs/design.md` changing with it, or if a logo gains anything active.
@@ -23,7 +23,7 @@ DESIGN = DOCS / "design"
 LOGOS = DESIGN / "logos"
 SCREENS = DESIGN / "screens"
 
-PRD_LAST_ID = 116
+PRD_LAST_ID = 118
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 TIER_TOKENS = ["tier-low", "tier-medium", "tier-high", "tier-critical"]
 HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -61,9 +61,9 @@ def _prd_requirement_ids() -> list[int]:
     return [int(n) for n in re.findall(r"^- \*\*R(\d+)\.\*\*", text, re.MULTILINE)]
 
 
-def test_prd_says_version_1_2() -> None:
+def test_prd_says_version_1_3() -> None:
     text = (DOCS / "PRD.md").read_text(encoding="utf-8")
-    assert re.search(r"^Version 1\.2\b", text, re.MULTILINE)
+    assert re.search(r"^Version 1\.3\b", text, re.MULTILINE)
 
 
 def test_prd_requirement_ids_are_unique() -> None:
@@ -72,7 +72,7 @@ def test_prd_requirement_ids_are_unique() -> None:
     assert not duplicates, f"requirement IDs defined more than once: {duplicates}"
 
 
-def test_prd_requirement_ids_run_r1_to_r116_without_gaps() -> None:
+def test_prd_requirement_ids_run_r1_to_r118_without_gaps() -> None:
     ids = _prd_requirement_ids()
     missing = sorted(set(range(1, PRD_LAST_ID + 1)) - set(ids))
     extra = sorted(set(ids) - set(range(1, PRD_LAST_ID + 1)))

@@ -261,3 +261,9 @@ def test_no_copy_of_the_template_sits_in_the_repositorys_own_workflows() -> None
     for path in (ROOT / ".github" / "workflows").iterdir():
         assert "@@DEFAULT_BRANCH@@" not in path.read_text(encoding="utf-8"), path.name
     assert not (ROOT / ".github" / "workflows" / "bearing.yml").exists()
+
+
+def test_an_alpha_version_is_pinned_once_in_a_valid_workflow() -> None:
+    text = text_of(version="0.1.0a1")
+    assert text.count("bearing-register==0.1.0a1") == 1
+    assert load(text)["jobs"]["lint"]["steps"]

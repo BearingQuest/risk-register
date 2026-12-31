@@ -113,18 +113,38 @@ def test_a_branch_name_that_is_not_safe_is_refused_and_never_written(branch: str
         "1",
         "1.2",
         "1.2.3.4",
-        "1.2.3rc1",
         "v1.2.3",
         "1.2.3 ",
         "1.2.3\n",
         "1.2.x",
         "\u0661.\u0662.\u0663",
         '0.1.0"; x',
+        "1.2.3a",
+        "1.2.3rc",
+        "1.2.3alpha1",
+        "1.2.3c1",
+        "1.2.3A1",
+        "1.2.3RC1",
+        "1.2.3.a1",
+        "1.2.3-a1",
+        "1.2.3a1.post1",
+        "1.2.3a1.dev1",
+        "1.2.3+local",
+        "1.2.3a\u0661",
+        "1.2.3rc1\n",
+        "1.2.3rc1 ",
+        '1.2.3a1"; x',
     ],
 )
-def test_a_version_that_is_not_three_whole_numbers_is_refused(version: str) -> None:
+def test_a_version_that_is_not_a_plain_or_alpha_beta_rc_version_is_refused(version: str) -> None:
     with pytest.raises(InputError, match="version"):
         render_workflow(version, "main")
+
+
+@pytest.mark.parametrize("version", ["1.2.3", "0.1.0a1", "1.2.3b2", "1.2.3rc1", "0.1.0a10"])
+def test_a_plain_or_alpha_beta_rc_version_is_pinned_once(version: str) -> None:
+    text = render_workflow(version, "main").content.decode()
+    assert text.count(f'--from "bearing-register=={version}"') == 1
 
 
 def test_a_template_that_lost_a_mark_or_gained_one_is_refused(

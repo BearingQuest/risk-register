@@ -191,6 +191,7 @@ INIT_FULL = Run(
             "  appetite.yaml",
             "Before the first risk:",
             "brg did not commit or push.",
+            "It can only run once that version is on PyPI.",
         ),
     ),
     0,
