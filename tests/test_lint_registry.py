@@ -185,6 +185,7 @@ def test_the_reserved_codes_are_the_four_in_the_plan() -> None:
 
 
 def test_each_area_takes_its_hundreds_digits(fresh: dict) -> None:
+    """R38: `BRG-E` or `BRG-W` plus three digits, grouped by area."""
     register("BRG-E050", area="setup")
     register("BRG-E150", area="setup")
     register("BRG-E250", area="lifecycle")

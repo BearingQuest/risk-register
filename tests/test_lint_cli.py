@@ -1,4 +1,6 @@
-"""brg lint and brg explain through the `brg` entry point (the Typer app)."""
+"""brg lint and brg explain through the `brg` entry point (the Typer app).
+
+R37: `brg explain <rule code>` shows the rule, why it exists and a passing and a failing example."""
 
 import json
 from dataclasses import replace

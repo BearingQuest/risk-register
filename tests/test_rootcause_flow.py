@@ -1,5 +1,6 @@
-"""The root-cause chain at the terminal (R21 to R23): every ending, the prompts as asked, and what
-is never echoed."""
+"""The root-cause chain at the terminal (R21 to R23; R22 is the "Can someone act on this directly?
+(y/n)" question after each answer, ending the chain on a yes or at step 5): every ending, the
+prompts as asked, and what is never echoed."""
 
 import pytest
 from _canary import TOKEN, never_shown

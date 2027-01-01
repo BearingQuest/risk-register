@@ -124,6 +124,7 @@ def found(root: Path, code: str) -> list[tuple[str | None, str, int | None]]:
 
 
 def test_e104_compares_the_whole_id_not_just_the_prefix(tmp_path: Path) -> None:
+    """R8: a file whose name's ID differs from the ID inside it is an error."""
     write_register(tmp_path, {"risks/R-0002-stolen-password.yaml": RISK})
     assert found(tmp_path, "BRG-E104") == [("risks/R-0002-stolen-password.yaml", "id", 1)]
 
